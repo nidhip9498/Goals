@@ -258,6 +258,95 @@ window.NS_DATA = (() => {
   f('popcorn', 'Popcorn (salted)', '25 g', 'Packaged', [120, 3, 17, 4.5, 3.5, 0.8, 0.8, 2, 5, 0, 8], '');
   f('frooti', 'Frooti mango drink', '200 ml', 'Packaged', [130, 0, 32, 0, 0, 0, 0, 5, 0, 0, 0], 'sweet');
 
+
+  // ---- Everyday portions (added on request) ----
+  f('aloosabzi', 'Aloo sabzi (dry, jeera aloo)', '1 katori', 'Vegetables', [170, 2.5, 24, 7, 2.5, 0.8, 0.4, 15, 2, 15, 20], 'alu');
+  f('aloobhaji', 'Aloo bhaji (puri bhaji curry)', '1 katori', 'Vegetables', [150, 2.5, 22, 6, 2.5, 0.8, 0.4, 20, 10, 15, 20], 'alu,puri');
+  f('aloorassa', 'Aloo tamatar rasedar', '1 katori', 'Vegetables', [140, 2.5, 20, 6, 2.5, 0.9, 0.4, 20, 40, 18, 20], 'alu');
+  f('puribhaji', 'Puri bhaji', '1 plate (3 puris)', 'North Indian', [510, 8, 62, 26, 5, 2.3, 1, 40, 10, 15, 35], 'puri,alu');
+  f('puri1', 'Puri (single)', '1 puri', 'Grains', [120, 2, 14, 6.5, 1, 0.6, 0.25, 6, 0, 0, 5], 'poori');
+  f('phulka', 'Phulka (no oil)', '1 phulka', 'Grains', [80, 3, 16, 0.4, 2.8, 1, 0.6, 10, 0, 0, 8], 'roti,chapati');
+  f('gheeroti', 'Roti with ghee', '1 roti', 'Grains', [120, 3, 16, 5, 2.8, 1, 0.6, 10, 15, 0, 8], 'chapati');
+  f('breadslice', 'Bread slice (white)', '1 slice', 'Grains', [70, 2.3, 13, 0.8, 0.6, 0.9, 0.2, 35, 0, 0, 25], '');
+  f('brownslice', 'Bread slice (brown)', '1 slice', 'Grains', [70, 3, 12, 1, 2, 0.9, 0.5, 25, 0, 0, 15], 'fibre');
+  f('toastbutter', 'Toast with butter', '2 slices', 'Grains', [210, 5, 26, 9, 1.2, 1.8, 0.4, 70, 70, 0, 50], '');
+  f('ricekatori', 'Rice', '1 katori', 'Grains', [150, 3, 33, 0.3, 0.5, 0.2, 0.5, 6, 0, 0, 4], 'chawal');
+  f('jeerarice2', 'Jeera rice', '1 katori', 'Grains', [180, 3, 32, 4.5, 0.8, 0.5, 0.5, 10, 10, 0, 5], '');
+  f('dalrice', 'Dal chawal', '1 plate', 'Grains', [400, 14, 70, 7, 6, 2.4, 1.8, 50, 20, 4, 110], 'protein');
+  f('curdrice2', 'Mosaru anna (curd rice)', '1 katori', 'South Indian', [170, 5, 25, 5, 0.6, 0.3, 0.7, 110, 30, 1, 8, 0.2], 'Karnataka');
+  f('moongdalyellow', 'Moong dal (yellow)', '1 katori', 'Dal and curry', [130, 8, 18, 3, 3, 1.4, 0.9, 25, 15, 3, 100], 'protein');
+  f('masoordal', 'Masoor dal', '1 katori', 'Dal and curry', [140, 9, 19, 3.5, 4, 2.4, 1.1, 25, 15, 3, 120], 'protein,iron');
+  f('dalpalak', 'Dal palak', '1 katori', 'Dal and curry', [150, 9, 18, 5, 5, 3, 1.1, 80, 250, 10, 150], 'protein,iron,skin');
+  f('mixdal', 'Mixed dal (panchmel)', '1 katori', 'Dal and curry', [160, 9, 20, 5, 5, 2.2, 1.1, 40, 20, 3, 110], 'protein');
+  f('chhole1', 'Chole', '1 katori', 'Dal and curry', [210, 9, 28, 7, 7, 2.8, 1.4, 55, 20, 4, 150], 'protein,chana');
+  f('rajma1', 'Rajma', '1 katori', 'Dal and curry', [190, 9, 26, 5.5, 8, 2.6, 1.2, 50, 10, 3, 140], 'protein');
+  f('sambar1', 'Sambar', '1 katori', 'Dal and curry', [100, 4.5, 14, 3, 3.5, 1.2, 0.6, 35, 60, 8, 50], 'South Indian');
+  f('rasam1', 'Rasam / saaru', '1 katori', 'Dal and curry', [50, 1.5, 7, 2, 1, 0.6, 0.2, 15, 20, 8, 10], 'light');
+  f('paneercurry1', 'Paneer curry (home style)', '1 katori', 'Dal and curry', [260, 12, 9, 20, 1.5, 0.8, 1.4, 280, 120, 10, 25, 0.2], 'protein,calcium');
+  f('vegcurry', 'Mixed veg curry (home style)', '1 katori', 'Vegetables', [120, 3, 13, 6, 4, 1, 0.5, 40, 200, 15, 35], 'skin');
+  f('cabbagesabzi', 'Cabbage sabzi', '1 katori', 'Vegetables', [90, 2, 9, 5, 3, 0.6, 0.3, 45, 10, 30, 40], '');
+  f('bhindi1', 'Bhindi fry', '1 katori', 'Vegetables', [130, 2.2, 10, 9, 4, 0.7, 0.6, 85, 35, 18, 60], 'okra');
+  f('beansubzi', 'Beans sabzi', '1 katori', 'Vegetables', [90, 2.2, 9, 5, 3.5, 1, 0.3, 40, 40, 10, 30], '');
+  f('gobisabzi', 'Gobi sabzi', '1 katori', 'Vegetables', [110, 3, 10, 6.5, 3, 0.7, 0.4, 30, 5, 45, 55], 'vitamin C');
+  f('lauki1', 'Lauki chana dal', '1 katori', 'Vegetables', [130, 6, 15, 5, 4, 1.2, 0.8, 35, 10, 8, 60], 'protein');
+  f('papad', 'Papad (roasted)', '1 papad', 'Nuts and snacks', [40, 2.5, 6, 0.3, 1.5, 0.8, 0.3, 10, 0, 0, 20], '');
+  f('papadfried', 'Papad (fried)', '1 papad', 'Nuts and snacks', [75, 2.5, 6, 4.5, 1.5, 0.8, 0.3, 10, 0, 0, 20], '');
+  f('pickle', 'Pickle (achar)', '1 tsp', 'Chutney', [30, 0.2, 1, 3, 0.4, 0.2, 0, 5, 5, 1, 2], '');
+  f('salad1', 'Green salad (cucumber, onion, tomato)', '1 katori', 'Vegetables', [30, 1.2, 6, 0.2, 1.8, 0.4, 0.2, 20, 40, 12, 20], 'light');
+  f('sprouts1', 'Sprouts (steamed)', '1 katori', 'Vegetables', [110, 8, 17, 0.8, 4.5, 1.6, 0.8, 25, 10, 12, 110], 'protein');
+  f('curdkatori', 'Curd / dahi', '1 katori', 'Dairy', [90, 5, 7, 4.5, 0, 0.2, 0.7, 180, 40, 1, 10, 0.3], 'calcium');
+  f('raita1', 'Cucumber raita', '1 katori', 'Dairy', [80, 4, 6, 4, 0.5, 0.2, 0.6, 150, 40, 3, 12, 0.3], '');
+  f('buttermilk1', 'Buttermilk (majjige)', '1 glass', 'Dairy', [40, 2.5, 4, 1.5, 0, 0.1, 0.3, 100, 15, 1, 5, 0.2], 'light');
+  // Yogurts
+  f('yogblueberry', 'Blueberry yogurt', '1 cup (100 g)', 'Dairy', [110, 4, 17, 3, 0.3, 0.1, 0.5, 120, 25, 1, 8, 0.3], 'calcium,sweet');
+  f('yogstrawberry', 'Strawberry yogurt', '1 cup (100 g)', 'Dairy', [105, 4, 16, 3, 0.2, 0.1, 0.5, 120, 25, 2, 8, 0.3], 'calcium,sweet');
+  f('yogmango', 'Mango yogurt', '1 cup (100 g)', 'Dairy', [110, 4, 17, 3, 0.3, 0.1, 0.5, 120, 40, 3, 8, 0.3], 'calcium,sweet');
+  f('greekyogblue', 'Greek yogurt blueberry', '1 cup (100 g)', 'Dairy', [110, 8, 13, 2.5, 0.3, 0.1, 0.5, 100, 20, 1, 8, 0.4], 'protein,calcium');
+  f('yogplain', 'Plain set yogurt (packaged)', '1 cup (100 g)', 'Dairy', [70, 3.5, 5, 3.8, 0, 0.1, 0.5, 120, 30, 1, 8, 0.3], 'calcium');
+  f('proteinyog', 'High-protein yogurt', '1 cup (200 g)', 'Dairy', [150, 20, 12, 2, 0, 0.1, 1, 220, 20, 1, 15, 0.8], 'protein,calcium');
+  f('lassisweet', 'Sweet lassi', '1 glass', 'Drinks and shakes', [220, 7, 35, 6, 0, 0.2, 0.8, 250, 50, 1, 12, 0.4], 'sweet');
+  // Fruit by the piece
+  f('pineslice', 'Pineapple pieces', '3 small pieces', 'Fruit', [30, 0.3, 8, 0.1, 0.9, 0.2, 0.1, 8, 2, 30, 11], 'vitamin C');
+  f('blueberries', 'Blueberries', '1 cup', 'Fruit', [85, 1.1, 21, 0.5, 3.6, 0.4, 0.2, 9, 4, 14, 9], 'skin');
+  f('applepieces', 'Apple slices', '4 slices', 'Fruit', [50, 0.3, 13, 0.2, 2.2, 0.1, 0, 5, 2, 4, 3], '');
+  f('papayapieces', 'Papaya pieces', '4 pieces', 'Fruit', [45, 0.5, 11, 0.3, 1.8, 0.3, 0.1, 20, 50, 60, 37], 'skin,vitamin C');
+  f('watermelonslice', 'Watermelon slice', '1 slice', 'Fruit', [85, 1.7, 21, 0.4, 1.1, 0.7, 0.3, 20, 80, 23, 9], 'light');
+  f('mangoslice', 'Mango slices', '4 slices', 'Fruit', [60, 0.8, 15, 0.3, 1.6, 0.1, 0.1, 10, 50, 36, 43], 'skin');
+  f('orange1', 'Mosambi / sweet lime', '1 fruit', 'Fruit', [45, 0.8, 10, 0.2, 1, 0.3, 0.1, 30, 2, 50, 20], 'vitamin C');
+  f('grapes10', 'Grapes', '10 grapes', 'Fruit', [35, 0.4, 9, 0.1, 0.5, 0.2, 0, 5, 2, 2, 1], '');
+  f('pomearils', 'Pomegranate seeds', 'half cup', 'Fruit', [72, 1.5, 16, 1, 3.5, 0.3, 0.3, 9, 0, 9, 33], 'skin');
+  f('dates1', 'Dates', '2 dates', 'Fruit', [130, 0.9, 36, 0.1, 3.2, 0.4, 0.2, 30, 3, 0, 7], 'iron');
+  f('bananabig', 'Banana (large)', '1 large', 'Fruit', [120, 1.5, 31, 0.4, 3.5, 0.4, 0.2, 7, 4, 12, 27], '');
+  f('guava1', 'Guava', '1 fruit', 'Fruit', [70, 2.6, 14, 1, 5.4, 0.3, 0.3, 18, 30, 228, 49], 'vitamin C,skin');
+  f('apple1', 'Apple (small)', '1 small', 'Fruit', [75, 0.4, 20, 0.2, 3.5, 0.2, 0.1, 8, 4, 6, 4], 'fibre');
+  // Single pieces of common snacks and sweets
+  f('idli1', 'Idli (single)', '1 idli', 'Breakfast', [70, 2.2, 14.5, 0.3, 0.8, 0.45, 0.3, 8, 0, 0, 8], 'South Indian');
+  f('vada1', 'Medu vada (single)', '1 vada', 'Breakfast', [140, 4.5, 14, 7.5, 2.5, 1, 0.6, 20, 2, 0, 30], 'South Indian');
+  f('dosa1', 'Masala dosa', '1 dosa', 'Breakfast', [300, 6, 42, 12, 3, 1.4, 0.8, 25, 15, 10, 25], 'South Indian');
+  f('samosa1', 'Samosa (single)', '1 samosa', 'Street food', [260, 4, 28, 15, 2.5, 1, 0.4, 20, 10, 5, 15], '');
+  f('pakoda1', 'Onion pakoda', '5 pieces', 'Street food', [200, 4.5, 18, 12, 2.5, 1.2, 0.5, 20, 5, 2, 30], 'bhajji');
+  f('jalebi1', 'Jalebi', '2 pieces', 'Sweets', [150, 1, 26, 5, 0, 0.3, 0.1, 5, 5, 0, 2], 'sweet');
+  f('gulabjamun1', 'Gulab jamun (single)', '1 piece', 'Sweets', [150, 2, 22, 6, 0.2, 0.3, 0.2, 40, 20, 0, 3], 'sweet');
+  f('rasgulla1', 'Rasgulla (single)', '1 piece', 'Sweets', [110, 2.5, 22, 1.5, 0, 0.1, 0.2, 40, 10, 0, 2], 'sweet,Bengali');
+  f('laddu1', 'Besan laddu (single)', '1 laddu', 'Sweets', [180, 3.5, 20, 10, 1.5, 0.8, 0.5, 15, 10, 0, 15], 'sweet');
+  f('biscuit1', 'Marie biscuit', '1 biscuit', 'Packaged', [30, 0.5, 5.5, 0.6, 0.1, 0.2, 0, 3, 0, 0, 1], '');
+  f('parleg1', 'Parle-G biscuit', '1 biscuit', 'Packaged', [25, 0.4, 4, 0.8, 0.1, 0.2, 0, 2, 0, 0, 1], '');
+  f('maggihalf', 'Maggi masala noodles', '1 pack (70 g)', 'Packaged', [310, 7, 44, 12, 2, 2.4, 0.5, 20, 0, 0, 10], '');
+  f('kurkure1', 'Kurkure (any flavour)', '1 pack (90 g)', 'Packaged', [500, 6, 54, 29, 1.8, 1.6, 0.6, 20, 0, 0, 10], '');
+  f('lays1', "Lay's (any flavour)", '1 pack (52 g)', 'Packaged', [280, 3.5, 27, 18, 1.8, 0.6, 0.3, 10, 0, 6, 15], 'chips');
+  f('tea1', 'Tea with milk and sugar', '1 cup', 'Drinks and shakes', [70, 2, 10, 2, 0, 0.1, 0.2, 70, 20, 0, 3, 0.2], 'chai');
+  f('teanosugar', 'Tea with milk, no sugar', '1 cup', 'Drinks and shakes', [40, 2, 3, 2, 0, 0.1, 0.2, 70, 20, 0, 3, 0.2], 'chai');
+  f('coffee1', 'Coffee with milk and sugar', '1 cup', 'Drinks and shakes', [80, 3, 11, 2.5, 0, 0.1, 0.3, 100, 25, 0, 4, 0.3], '');
+  f('milkglass', 'Milk (full cream)', '1 glass', 'Dairy', [160, 8, 12, 9, 0, 0.1, 0.9, 290, 100, 1, 12, 0.9, 1], 'calcium,B12');
+  f('sugar1', 'Sugar', '1 tsp', 'Packaged', [20, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0], '');
+  f('jaggery1', 'Jaggery (bella)', '1 tsp', 'Packaged', [20, 0, 5, 0, 0, 0.6, 0, 4, 0, 0, 0], 'iron');
+  f('honey1', 'Honey', '1 tsp', 'Packaged', [21, 0, 5.7, 0, 0, 0, 0, 0, 0, 0, 0], '');
+  f('almond1', 'Almonds', '5 almonds', 'Nuts and snacks', [35, 1.3, 1.3, 3, 0.7, 0.2, 0.2, 15, 0, 0, 3], 'skin,hair');
+  f('walnut1', 'Walnut halves', '4 halves', 'Nuts and snacks', [52, 1.2, 1.1, 5.2, 0.5, 0.2, 0.2, 7, 0, 0, 7, 0, 0, 0.75], 'omega-3,hair');
+  f('boiledpotato', 'Boiled potato', '1 medium', 'Vegetables', [130, 3, 30, 0.2, 2.8, 0.6, 0.5, 10, 0, 15, 15], 'alu');
+  f('cornboiled', 'Boiled sweet corn', '1 katori', 'Vegetables', [130, 4.5, 28, 1.8, 3.5, 0.6, 0.9, 5, 15, 8, 50], '');
+  f('paneercubes', 'Paneer cubes (raw)', '50 g', 'Dairy', [132, 9, 1.8, 10, 0, 0.2, 1.3, 240, 100, 0, 5, 0.2, 0.1], 'protein,calcium');
+  f('oats1', 'Oats porridge with milk', '1 bowl', 'Grains', [250, 10, 35, 7, 4, 2, 1.5, 200, 60, 1, 15, 0.6, 0.6], 'fibre');
   // ---- Bigger food database (approximate values per serving, from IFCT 2017 / USDA style averages) ----
   // North Karnataka and Karnataka
   f('jowarbhakri', 'Jowar bhakri (plain)', '1 bhakri', 'Grains', [120, 3.5, 25, 1, 3, 1.4, 0.6, 9, 0, 0, 7], 'North Karnataka,fibre', { Jowar: 35 });
