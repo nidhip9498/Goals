@@ -678,6 +678,8 @@ const cloud = {
       this.sb.from('personal').select('data').eq('user_email', e).maybeSingle(),
     ]);
     const members = m.data || [];
+    const err = m.error || sh.error || pe.error;
+    if (err) return this.screen(`<h2>Can't load your data</h2><p class="muted">The server said: ${esc(err.message)}</p><p class="small">Send this message to Claude.</p><button class="btn ghost" data-a="signout">Sign out</button>`);
     if (!members.some(x => x.email.toLowerCase() === e)) {
       return this.screen(`<h2>Not invited yet</h2><p class="muted">${esc(e)} is not on the member list. Ask the admin to add this email in the app.</p><button class="btn ghost" data-a="signout">Sign out</button>`);
     }

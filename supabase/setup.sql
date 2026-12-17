@@ -61,6 +61,11 @@ create policy "own data" on public.personal for all
   using (public.is_member() and lower(user_email) = public.my_email())
   with check (public.is_member() and lower(user_email) = public.my_email());
 
+-- Let signed-in users reach these tables (the rules above still limit what each person sees)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.members, public.shared, public.personal to authenticated;
+grant execute on function public.my_email(), public.is_member(), public.is_admin() to authenticated;
+
 -- The first admin. CHANGE THIS EMAIL to the one you will log in with.
 insert into public.members (email, name, role) values (lower('YOUR-EMAIL@example.com'), 'Nidhi', 'admin')
 on conflict (email) do update set role = 'admin';
