@@ -109,10 +109,22 @@ function targets(id = S.me) {
       : (age < 30 ? [15.057, 692.2] : age < 60 ? [11.472, 873.1] : [11.711, 587.7]);
     bmr = (eq[0] * w + eq[1]) * 0.9;
   }
-  const t = { kcal, protein };
+  const t = { kcal, protein }, rec = {}, tmax = {};
   for (const [k, v] of Object.entries(D.MICRO_TARGETS[sex])) t[k] = v[0];
-  return { ready, bmi, bmr, w, calcW, t, tw, weeks, basis, ear: D.MICRO_TARGETS[sex] };
+  Object.assign(rec, t);
+  applyCustom(t, tmax, p.tc);
+  return { ready, bmi, bmr, w, calcW, t, tmax, rec, tw, weeks, basis, ear: D.MICRO_TARGETS[sex], custom: !!(p.tc && Object.keys(p.tc).length) };
 }
+function applyCustom(t, tmax, tc) {
+  for (const [k, v] of Object.entries(tc || {})) { if (+v.min > 0) t[k] = +v.min; if (+v.max > 0) { tmax[k] = +v.max; if (!(+v.min > 0)) t[k] = +v.max; } else delete tmax[k]; }
+}
+// Targets for the shared home menu: the home menu's own kcal/protein if set, else the viewer's
+function homeTargets() {
+  const T = targets(), t = { ...T.t }, tmax = { ...T.tmax }; applyCustom(t, tmax, S.homeT);
+  return { ...T, t, tmax, home: !!(S.homeT && Object.keys(S.homeT).length) };
+}
+const tRange = (T, k, unit) => r0(T.t[k]) + (T.tmax?.[k] ? '–' + r0(T.tmax[k]) : '') + (unit ? ' ' + unit : '');
+const tMet = (T, k, v) => { const lo = T.t[k] || 0, hi = T.tmax?.[k]; if (!lo) return false; if (hi) return v >= lo * 0.95 && v <= hi * 1.05; return k === 'kcal' ? v >= lo * 0.9 && v <= lo * 1.1 : v >= lo * 0.9; };
 const bmiLabel = b => b < 18.5 ? 'Underweight' : b < 23 ? 'Healthy range' : b < 25 ? 'Overweight' : 'Obese range';
 function sum(items) {
   const t = Object.fromEntries(D.NKEYS.map(k => [k, 0]));
@@ -200,7 +212,7 @@ function bars(tot, T, keys) {
     const n = D.NUTRIENTS.find(x => x[0] === k), tgt = T.t[k] || 0, v = tot[k] || 0, p = tgt ? v / tgt : 0;
     const ear = T.ear[k] ? T.ear[k][1] : 0;
     const cls = p > 1.6 && k !== 'vitC' ? 'over' : (ear && v < ear) ? 'low' : '';
-    return `<div class="bar"><span>${n[3]}</span><div class="track"><div class="fill ${cls}" style="width:${Math.min(100, p * 100)}%"></div></div><span class="v">${r1(v)} / ${r1(tgt)}${n[2] === 'kcal' ? '' : ' ' + n[2]}</span></div>`;
+    return `<div class="bar"><span>${n[3]}</span><div class="track"><div class="fill ${cls}" style="width:${Math.min(100, p * 100)}%"></div></div><span class="v">${r1(v)} / ${T.tmax?.[k] ? r0(tgt) + '–' + r0(T.tmax[k]) : r1(tgt)}${n[2] === 'kcal' ? '' : ' ' + n[2]}</span></div>`;
   }).join('');
 }
 // ---- Portions: let people pick an amount in the unit they think in ----
@@ -249,11 +261,11 @@ function vHome() {
   <section class="quote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h4v4c0 3-1.5 5-4 6M14 7h4v4c0 3-1.5 5-4 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><p>${esc(quote)}</p><span class="small">Thought for today</span></section>
   ${T.ready ? '' : `<div class="note">Using ICMR reference values for now. <a href="#me">Add your height and weight</a> for your own targets.</div>`}
   <section class="card"><div class="spread"><h2>Today's intake</h2><a class="small" href="#calories">Add food</a></div><div class="rings" style="margin-top:6px">
-    <div>${ring(eaten.kcal, T.t.kcal, 'var(--clay)', r0(eaten.kcal), 'of ' + r0(T.t.kcal) + ' kcal')}<div class="small" style="margin-top:4px">Calories</div></div>
-    <div>${ring(eaten.protein, T.t.protein, 'var(--sage)', r0(eaten.protein) + ' g', 'of ' + r0(T.t.protein) + ' g')}<div class="small" style="margin-top:4px">Protein</div></div></div>
+    <div>${ring(eaten.kcal, T.t.kcal, 'var(--clay)', r0(eaten.kcal), 'of ' + tRange(T, 'kcal', 'kcal'))}<div class="small" style="margin-top:4px">Calories</div></div>
+    <div>${ring(eaten.protein, T.t.protein, 'var(--sage)', r0(eaten.protein) + ' g', 'of ' + tRange(T, 'protein', 'g'))}<div class="small" style="margin-top:4px">Protein</div></div></div>
     <div class="stats"><div><b>${r0(b)}</b>burnt</div><div><b>${r0(Math.max(0, left))}</b>kcal left</div><div><b>${r0(eaten.fibre)} g</b>fibre</div></div></section>
-  <section class="card"><div class="spread"><h2>Daily targets</h2><a class="small" href="#me">Change</a></div>
-    <p class="small" style="margin:-4px 0 4px">${T.tw ? `Set for your target weight of ${T.tw} kg.` : 'Set from ICMR-NIN 2020.'} Yellow means still below the average need.</p>${bars(eaten, T, ['kcal', 'protein', ...MICRO])}</section>
+  <section class="card"><div class="spread"><h2>Daily targets</h2><button class="btn soft sm" data-a="tsheet" data-v="me">Edit</button></div>
+    <p class="small" style="margin:-4px 0 4px">${T.custom ? 'Includes targets you set yourself.' : T.tw ? `Set for your target weight of ${T.tw} kg.` : 'Set from ICMR-NIN 2020.'} Yellow means still below the average need.</p>${bars(eaten, T, ['kcal', 'protein', ...MICRO])}</section>
   <section class="card"><div class="spread"><h2>Today's goals</h2><span class="muted">${doneN} of ${daily.length} done</span></div>
   <div class="prog"><div style="width:${daily.length ? doneN / daily.length * 100 : 0}%"></div></div>
   <div style="margin-top:6px">${daily.length ? daily.map(g => goalRow(g)).join('') : '<div class="empty">No daily goals yet.</div>'}</div>
@@ -262,7 +274,7 @@ function vHome() {
 }
 
 function vPlan() {
-  const menu = menuOf(ui.plan), d = ui.planDate, T = targets();
+  const menu = menuOf(ui.plan), d = ui.planDate, T = ui.plan === 'home' ? homeTargets() : targets();
   if (ui.plan === 'home' && d >= today() && !dayItems(menu[d]).length && !(S.presetSkip || {})[d]) { menu[d] = balancedDay(d, T); save(); }
   const day = menu[d] || {};
   const logD = (S.logs[S.me] || {})[d] || {};
@@ -283,10 +295,11 @@ function vPlan() {
   return header('Menu', ui.plan === 'home' ? 'Everyone sees this menu. A balanced Indian day is filled in for you. Edit it freely.' : 'Your own menu, just for you. Egg and outside food welcome.') + `<main>
   <div class="seg" style="margin-bottom:12px"><button class="${ui.plan === 'home' ? 'on' : ''}" data-a="ptype" data-v="home">Home menu</button><button class="${ui.plan === 'personal' ? 'on' : ''}" data-a="ptype" data-v="personal">My menu</button></div>
   <section class="card"><div class="chips" style="margin-bottom:8px"><button class="chip ${ui.planView === 'week' ? 'on' : ''}" data-a="pview" data-v="week">Week</button><button class="chip ${ui.planView === 'month' ? 'on' : ''}" data-a="pview" data-v="month">Month</button></div>${cal}</section>
-  ${(() => { const planned = wk.map(x => sum(dayItems(menu[x]))).filter(t => t.kcal > 0); return planned.length ? `<section class="card"><div class="spread"><h3>Week average</h3><span class="muted">${planned.length} day${planned.length > 1 ? 's' : ''} planned</span></div><div class="stats"><div><b>${r0(planned.reduce((a, t) => a + t.kcal, 0) / planned.length)}</b>kcal a day</div><div><b>${r0(planned.reduce((a, t) => a + t.protein, 0) / planned.length)} g</b>protein a day</div><div><b>${r0(T.t.kcal)}</b>your target</div></div></section>` : ''; })()}
+  ${(() => { const planned = wk.map(x => sum(dayItems(menu[x]))).filter(t => t.kcal > 0); return planned.length ? `<section class="card"><div class="spread"><h3>Week average</h3><span class="muted">${planned.length} day${planned.length > 1 ? 's' : ''} planned</span></div><div class="stats"><div><b>${r0(planned.reduce((a, t) => a + t.kcal, 0) / planned.length)}</b>kcal a day</div><div><b>${r0(planned.reduce((a, t) => a + t.protein, 0) / planned.length)} g</b>protein a day</div><div><b>${tRange(T, 'kcal')}</b>${ui.plan === 'home' ? 'home menu target' : 'your target'}</div></div></section>` : ''; })()}
   <section class="card"><div class="spread"><h2>${nice(d)}</h2><span class="muted">${r0(tot.kcal)} kcal · ${r0(tot.protein)} g protein</span></div>
-  <div class="met">${['kcal', 'protein', ...MICRO].map(k => { const n = D.NUTRIENTS.find(x => x[0] === k), p = T.t[k] ? tot[k] / T.t[k] : 0, ok = k === 'kcal' ? p >= 0.9 && p <= 1.1 : p >= 0.9; return `<span class="mchip ${ok ? 'ok' : p < 0.5 ? 'low' : ''}">${ok ? '✓ ' : ''}${n[3]} ${r0(p * 100)}%</span>`; }).join('')}</div>
+  <div class="met">${['kcal', 'protein', ...MICRO].map(k => { const n = D.NUTRIENTS.find(x => x[0] === k), p = T.t[k] ? tot[k] / T.t[k] : 0, ok = tMet(T, k, tot[k] || 0); return `<span class="mchip ${ok ? 'ok' : p < 0.5 ? 'low' : ''}">${ok ? '✓ ' : ''}${n[3]} ${r0(p * 100)}%</span>`; }).join('')}</div>
   <p class="small" style="margin-top:4px">Green means this day's menu meets that target. Add or swap dishes to fill the gaps.</p>
+  <div class="spread" style="margin-top:6px"><span class="small">${ui.plan === 'home' ? (T.home ? `Home menu target: ${tRange(T, 'kcal', 'kcal')} · ${tRange(T, 'protein', 'g')} protein` : 'Home menu uses your own targets.') : `Your target: ${tRange(T, 'kcal', 'kcal')} · ${tRange(T, 'protein', 'g')} protein`}</span><button class="btn soft sm" data-a="tsheet" data-v="${ui.plan === 'home' ? 'home' : 'me'}">Set targets</button></div>
   ${D.SLOTS.map(([k, lab]) => `<div class="slot"><div class="slot-h"><h3>${lab}</h3><button class="btn sm ghost" data-a="addfood" data-ctx="plan" data-slot="${k}">+ Add</button></div>
     ${(day[k] || []).length ? day[k].map((it, i) => { const src = ui.plan + ':' + k + ':' + i + ':' + it.f, on = (logD[k] || []).some(x => x.src === src); return `<div class="eatrow"><input type="checkbox" class="tick" data-c="eat" data-slot="${k}" data-i="${i}" ${on ? 'checked' : ''} aria-label="Ate ${esc(FOOD[it.f]?.name)}">${itemRow(it, 'plan', i, k, true)}</div>`; }).join('') : '<div class="empty">Nothing planned</div>'}</div>`).join('')}
   <p class="small">Tick what you ate. It goes straight to your Calories tab.</p>
@@ -372,11 +385,10 @@ function vMe() {
     <label class="f">Activity${sel('p_activity', [['sedentary', 'Mostly sitting'], ['moderate', 'Moderately active'], ['heavy', 'Very active']], p.activity)}</label>
     <label class="f">Diet${sel('p_diet', [['veg', 'Vegetarian'], ['veg-egg', 'Vegetarian + egg']], p.diet)}</label>
     <label class="f">Goal${sel('p_goal', [['lose', 'Lose weight'], ['maintain', 'Maintain']], p.goal)}</label></div></section>
-  <section class="card"><h2>My daily targets</h2><p class="small">Set a target weight and your calories and protein are worked out for it (ICMR kcal per kg × target weight, 1 g protein per kg). You can also type your own numbers.</p><div class="grid2">
+  <section class="card"><h2>My daily targets</h2><p class="small">Set a target weight and your calories and protein are worked out for it (ICMR kcal per kg × target weight, 1 g protein per kg). You can also set your own numbers or ranges.</p><div class="grid2">
     <label class="f">Target weight (kg)<input id="p_targetW" data-c="prof" type="number" inputmode="decimal" step="0.5" placeholder="60" value="${esc(p.targetW || '')}"></label>
     <div class="f"><span>Time to goal</span><b style="font-size:18px">${T.weeks ? `about ${T.weeks} weeks` : '–'}</b><span class="small">${T.weeks ? 'at a safe 0.5 kg a week' : ''}</span></div>
-    <label class="f">Custom calories (optional)<input id="p_kcalCustom" data-c="prof" type="number" inputmode="numeric" placeholder="${r0(T.t.kcal)}" value="${esc(p.kcalCustom || '')}"></label>
-    <label class="f">Custom protein g (optional)<input id="p_proteinCustom" data-c="prof" type="number" inputmode="numeric" placeholder="${r0(T.t.protein)}" value="${esc(p.proteinCustom || '')}"></label></div></section>
+    <div class="f" style="grid-column:1/-1"><span>Now: ${tRange(T, 'kcal', 'kcal')} · ${tRange(T, 'protein', 'g')} protein</span><button class="btn soft sm" data-a="tsheet" data-v="me" style="justify-self:start;margin-top:4px">Edit daily targets</button></div></div></section>
   <section class="card"><h2>Weight</h2><form id="wform" class="row"><input id="wkg" type="number" inputmode="decimal" step="0.1" placeholder="Weight in kg" style="flex:1" required><button class="btn">Save</button></form>
     <div class="list" style="margin-top:8px">${ws.slice(0, 8).map(w => `<div class="li"><span>${nice(w.date)}</span><b>${w.kg} kg</b></div>`).join('') || '<div class="empty">No weight saved yet.</div>'}</div></section>
   ${isAdmin() ? `<section class="card"><h2>Users</h2><p class="small">Only you (admin) can add or remove people. They create their password in the app using the email you add here.</p><div class="list">${S.users.map(u => `<div class="li"><span>${esc(u.name)}<br><span class="small">${esc(u.email || 'no email yet')} · ${u.role}</span></span>${u.id !== S.me ? `<button class="icon-btn" data-a="deluser" data-id="${u.id}" aria-label="Remove user">×</button>` : ''}</div>`).join('')}</div>
@@ -510,6 +522,13 @@ function sheet() {
       ${F('kcal', 'Calories (kcal)')}${F('protein', 'Protein (g)')}${F('carbs', 'Carbs (g)')}${F('fat', 'Fat (g)')}${F('fibre', 'Fibre (g)')}${F('calcium', 'Calcium (mg)')}${F('iron', 'Iron (mg)')}${F('vitC', 'Vitamin C (mg)')}
       <label class="chip pick" style="grid-column:1/-1;justify-self:start"><input type="checkbox" data-cf="egg" ${c.egg ? 'checked' : ''}> Contains egg</label>
       <div></div><button class="btn">Save food</button></form>`;
+  } else if (ui.sheet.type === 'targets') {
+    const home = ui.sheet.v === 'home', T = targets(), cur = home ? (S.homeT || {}) : (prof().tc || {});
+    const keys = home ? ['kcal', 'protein'] : ['kcal', 'protein', ...MICRO];
+    inner = `<div class="spread"><h2>${home ? 'Home menu targets' : 'My daily targets'}</h2><button class="icon-btn" data-a="close" aria-label="Close">×</button></div>
+    <p class="small">${home ? 'Daily calories and protein the shared home menu should aim for. Everyone sees this.' : 'Set a single number or a range, like protein 90 to 100 g. Leave blank to use the recommended value.'}</p>
+    <form id="tform" style="margin-top:8px">${keys.map(k => { const n = D.NUTRIENTS.find(x => x[0] === k), c = cur[k] || {}; return `<div class="trow"><span>${n[1]} <small>${n[2]}</small></span><input type="number" inputmode="decimal" step="any" min="0" name="min_${k}" value="${esc(c.min ?? '')}" placeholder="${r0(T.rec[k])}" aria-label="${n[3]} from"><span class="small">to</span><input type="number" inputmode="decimal" step="any" min="0" name="max_${k}" value="${esc(c.max ?? '')}" placeholder="max" aria-label="${n[3]} up to"></div>`; }).join('')}
+    <div class="row" style="margin-top:12px"><button class="btn">Save targets</button><button type="button" class="btn ghost" data-a="treset">Use recommended</button></div></form>`;
   } else if (ui.sheet.type === 'confirm') {
     inner = `<h2>${esc(ui.sheet.title)}</h2><p class="muted">${esc(ui.sheet.text)}</p><div class="row"><button class="btn" data-a="confirm">${esc(ui.sheet.ok)}</button><button class="btn ghost" data-a="close">Cancel</button></div>`;
   }
@@ -625,10 +644,15 @@ const A = {
   gweek(e) { ui.grocWeek = addDays(ui.grocWeek, +e.dataset.d); render(); },
   gmonth(e) { const [y, m] = ui.month.split('-').map(Number), d = new Date(y, m - 1 + +e.dataset.d, 1); ui.month = ds(d).slice(0, 7); render(); },
   delbuy(e) { S.purchases = S.purchases.filter(p => p.id !== e.dataset.id); commit('Bill deleted'); },
+  tsheet(e) { ui.sheet = { type: 'targets', v: e.dataset.v }; renderSheet(); },
+  treset() {
+    if (ui.sheet.v === 'home') S.homeT = {}; else { const p = prof(); p.tc = {}; delete p.kcalCustom; delete p.proteinCustom; }
+    ui.sheet = null; commit('Back to recommended targets');
+  },
   preset() {
     const m = menuOf(ui.plan), d = ui.planDate;
     confirmThen('Fill with a balanced day?', `${nice(d)} will be replaced with a balanced Indian vegetarian day for your targets.`, 'Fill', () => {
-      m[d] = balancedDay(d, targets());
+      m[d] = balancedDay(d, ui.plan === 'home' ? homeTargets() : targets());
       if (ui.plan === 'home') for (const k in m[d]) m[d][k] = m[d][k].filter(x => !FOOD[x.f]?.egg);
       if (S.presetSkip) delete S.presetSkip[d];
       commit('Balanced day added');
@@ -837,6 +861,12 @@ document.addEventListener('submit', ev => {
     }
     ui.ef = { item: '', amt: '', cat: ef.cat, date: '', split: false, with: [], mode: 'equal', vals: {} };
     commit(ef.split ? 'Split saved and shared' : 'Expense saved');
+  } else if (id === 'tform') {
+    const fm = ev.target, tc = {};
+    for (const el of fm.querySelectorAll('input')) { const [w, k] = el.name.split('_'); if (+el.value > 0) (tc[k] = tc[k] || {})[w] = +el.value; }
+    for (const [k, v] of Object.entries(tc)) if (v.min && v.max && v.max < v.min) return toast('The "to" value should be bigger');
+    if (ui.sheet.v === 'home') S.homeT = tc; else { const p = prof(); p.tc = tc; delete p.kcalCustom; delete p.proteinCustom; }
+    ui.sheet = null; commit('Targets saved');
   } else if (id === 'tplform') {
     const day = menuOf(ui.plan)[ui.planDate] || {}, t = { id: 'ut' + uid(), name: $('#tplname').value.trim(), note: 'Saved by ' + me().name, day: {} };
     for (const [k, items] of Object.entries(day)) t.day[k] = items.map(x => [x.f, x.q]);
@@ -989,7 +1019,7 @@ const cloud = {
       logs: { [e]: P.logs || {} }, acts: { [e]: P.acts || {} },
       goals: { [e]: P.goals || base.goals.u1 },
       pexp: { [e]: P.pexp || [] }, pbudget: { [e]: P.pbudget || 0 },
-      bought: SH?.bought || {}, purchases: SH?.purchases || [], glists: SH?.glists || [], splits: SH?.splits || [], presetSkip: SH?.presetSkip || {}, cfoods: SH?.cfoods || [], utemplates: SH?.utemplates || [],
+      bought: SH?.bought || {}, purchases: SH?.purchases || [], glists: SH?.glists || [], splits: SH?.splits || [], presetSkip: SH?.presetSkip || {}, homeT: SH?.homeT || {}, cfoods: SH?.cfoods || [], utemplates: SH?.utemplates || [],
     };
     this.lastShared = JSON.stringify(this.sharedOf());
     this.lastPersonal = SH && pe.data ? JSON.stringify(this.personalOf()) : '';
@@ -1005,7 +1035,7 @@ const cloud = {
     this.lastShared = JSON.stringify(this.sharedOf());
     render();
   },
-  sharedOf() { return { home: S.menus.home, bought: S.bought, purchases: S.purchases, glists: S.glists || [], splits: S.splits || [], presetSkip: S.presetSkip || {}, cfoods: S.cfoods || [], utemplates: S.utemplates || [] }; },
+  sharedOf() { return { home: S.menus.home, bought: S.bought, purchases: S.purchases, glists: S.glists || [], splits: S.splits || [], presetSkip: S.presetSkip || {}, homeT: S.homeT || {}, cfoods: S.cfoods || [], utemplates: S.utemplates || [] }; },
   personalOf() { const e = S.me; return { profile: S.profiles[e], weights: S.weights[e], menu: S.menus.personal[e], logs: S.logs[e], acts: S.acts[e], goals: S.goals[e], pexp: S.pexp[e], pbudget: S.pbudget[e] }; },
   queue() { if (!S?.cloud || !navigator.onLine) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 800); },
   async push() {
