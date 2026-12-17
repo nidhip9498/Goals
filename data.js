@@ -1,4 +1,4 @@
-// Nutri SiNi reference data.
+// Goals reference data.
 // Nutrient values are approximate per serving, estimated from typical Indian recipes
 // and NIN's Indian Food Composition Tables (IFCT 2017). Check and refine against IFCT before relying on them.
 // Targets: ICMR-NIN Nutrient Requirements for Indians 2020 (RDA and EAR).

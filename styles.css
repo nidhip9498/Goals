@@ -161,3 +161,4 @@ a{color:var(--clay)}
 .chip.pick{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .chip.pick input{width:18px;height:18px;min-height:0;accent-color:var(--sage)}
 .chip.pick:has(input:checked){background:var(--sage-wash);border-color:var(--sage)}
+.eatrow{display:flex;gap:10px;align-items:center}.eatrow .item{flex:1}

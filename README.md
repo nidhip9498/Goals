@@ -1,4 +1,4 @@
-# Nutri SiNi
+# Goals
 
 A private meal-planning and goals app for phones (installable web app / PWA).
 Plain HTML, CSS and JavaScript: no build step. Open `index.html` through any static host.

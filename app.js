@@ -1,4 +1,4 @@
-// Nutri SiNi app. Plain JavaScript, no build step.
+// Goals app. Plain JavaScript, no build step.
 // Data is kept on this device (preview) or in Supabase when config.js is filled in.
 {
 const D = window.NS_DATA;
@@ -72,7 +72,7 @@ function applyTemplate(menu, date, tid) {
 }
 
 // ---------- ui state ----------
-const ui = { exp: 'mine', expMonth: today().slice(0, 7), calc: '', split: 2, prefill: '', plan: 'home', planDate: today(), planView: 'week', logDate: today(), gPeriod: 'daily', groc: 'list', grocWeek: today(), month: today().slice(0, 7), sheet: null, q: '', grp: 'All' };
+const ui = { ef: { item: '', amt: '', cat: 'Food and eating out', date: '', split: false, with: [], mode: 'equal', vals: {} }, exp: 'mine', expMonth: today().slice(0, 7), calc: '', split: 2, prefill: '', plan: 'home', planDate: today(), planView: 'week', logDate: today(), gPeriod: 'daily', groc: 'list', grocWeek: today(), month: today().slice(0, 7), sheet: null, q: '', grp: 'All' };
 const me = () => S.users.find(u => u.id === S.me) || S.users[0];
 const isAdmin = () => me().role === 'admin';
 const prof = (id = S.me) => S.profiles[id] || (S.profiles[id] = { sex: 'female', activity: 'sedentary', diet: 'veg-egg', goal: 'lose' });
@@ -87,9 +87,18 @@ function targets(id = S.me) {
   const bmi = ready ? w / (h * h) : null;
   const calcW = ready ? (bmi > 23 ? 22.9 * h * h : w) : D.REF_WEIGHT[sex];
   const perKg = D.KCAL_PER_KG[sex][p.activity] || D.KCAL_PER_KG[sex].sedentary;
-  let kcal = perKg * calcW;
-  if (p.goal === 'lose') kcal = Math.max(1000, kcal - 500);
-  const protein = (p.goal === 'lose' ? 1.0 : 0.83) * calcW;
+  const tw = +p.targetW || 0;
+  let kcal, protein, basis;
+  if (tw > 0) {
+    // eat for the target weight (ICMR kcal per kg x target weight)
+    kcal = Math.max(1000, perKg * tw); protein = 1.0 * tw; basis = 'target';
+  } else {
+    kcal = perKg * calcW; if (p.goal === 'lose') kcal = Math.max(1000, kcal - 500);
+    protein = (p.goal === 'lose' ? 1.0 : 0.83) * calcW; basis = 'current';
+  }
+  if (+p.kcalCustom > 0) kcal = +p.kcalCustom;
+  if (+p.proteinCustom > 0) protein = +p.proteinCustom;
+  const weeks = tw > 0 && w > tw ? Math.ceil((w - tw) / 0.5) : 0;
   let bmr = null;
   if (ready) {
     const eq = sex === 'female'
@@ -99,7 +108,7 @@ function targets(id = S.me) {
   }
   const t = { kcal, protein };
   for (const [k, v] of Object.entries(D.MICRO_TARGETS[sex])) t[k] = v[0];
-  return { ready, bmi, bmr, w, calcW, t, ear: D.MICRO_TARGETS[sex] };
+  return { ready, bmi, bmr, w, calcW, t, tw, weeks, basis, ear: D.MICRO_TARGETS[sex] };
 }
 const bmiLabel = b => b < 18.5 ? 'Underweight' : b < 23 ? 'Healthy range' : b < 25 ? 'Overweight' : 'Obese range';
 function sum(items) {
@@ -109,6 +118,47 @@ function sum(items) {
 }
 const dayItems = day => Object.values(day || {}).flat();
 const burnt = (date, id = S.me) => ((S.acts[id] || {})[date] || []).reduce((a, x) => a + x.kcal, 0);
+
+// ---------- balanced preset day ----------
+const SCORE_KEYS = ['protein', 'iron', 'zinc', 'calcium', 'vitA', 'vitC', 'folate', 'b12', 'omega3', 'fibre'];
+function dayScore(tot, T) {
+  let sc = 0;
+  for (const k of SCORE_KEYS) { const t = k === 'fibre' ? 30 : T.t[k]; if (t) sc += Math.min(1, tot[k] / t); }
+  const over = tot.kcal - T.t.kcal;
+  if (over > 0) sc -= over / 150;
+  return sc;
+}
+const BOOST = [['amla', 'midmorning'], ['guava', 'midmorning'], ['papaya', 'midmorning'], ['orange', 'midmorning'], ['agasi', 'lunch'], ['pumpkin', 'snack'], ['walnuts', 'snack'], ['almonds', 'snack'], ['curd', 'lunch'], ['majjige', 'snack'], ['milk', 'snack'], ['chanaroast', 'snack'], ['salad', 'dinner'], ['kosambari', 'lunch'], ['menthya', 'dinner'], ['usli', 'dinner']];
+const GRAINS = ['jolada', 'chapati', 'rice', 'ragimudde', 'dosa', 'idli', 'ragidosa'];
+function balancedDay(date, T) {
+  const n = Math.floor(pd(date) / 864e5);
+  const ranked = D.TEMPLATES.map(t => {
+    const day = {}; for (const [k, items] of Object.entries(t.day)) day[k] = items.map(([f, q]) => ({ f, q }));
+    return { day, sc: dayScore(sum(dayItems(day)), T) };
+  }).sort((a, b) => b.sc - a.sc);
+  const pick = ranked[n % Math.min(4, ranked.length)];
+  const day = JSON.parse(JSON.stringify(pick.day));
+  // trim grains if well over the calorie target
+  for (let guard = 0; guard < 6 && sum(dayItems(day)).kcal > T.t.kcal + 120; guard++) {
+    let done = false;
+    for (const k of ['dinner', 'lunch', 'breakfast']) for (const it of day[k] || []) if (!done && GRAINS.includes(it.f) && it.q > 1) { it.q -= 1; done = true; }
+    if (!done) break;
+  }
+  // add nutrient boosters while they help and calories allow
+  for (let step = 0; step < 5; step++) {
+    const tot = sum(dayItems(day)), base = dayScore(tot, T);
+    let best = null;
+    for (const [f, slot] of BOOST) {
+      if ((day[slot] || []).some(x => x.f === f) || dayItems(day).some(x => x.f === f)) continue;
+      if (tot.kcal + FOOD[f].n.kcal > T.t.kcal + 60) continue;
+      const t2 = sum([...dayItems(day), { f, q: 1 }]), gain = dayScore(t2, T) - base;
+      if (gain > 0.04 && (!best || gain > best.gain)) best = { f, slot, gain };
+    }
+    if (!best) break;
+    (day[best.slot] = day[best.slot] || []).push({ f: best.f, q: 1 });
+  }
+  return day;
+}
 
 // ---------- icons ----------
 const I = {
@@ -176,6 +226,8 @@ function vHome() {
     <div>${ring(eaten.kcal, T.t.kcal, 'var(--clay)', r0(eaten.kcal), 'of ' + r0(T.t.kcal) + ' kcal')}<div class="small" style="margin-top:4px">Calories</div></div>
     <div>${ring(eaten.protein, T.t.protein, 'var(--sage)', r0(eaten.protein) + ' g', 'of ' + r0(T.t.protein) + ' g')}<div class="small" style="margin-top:4px">Protein</div></div></div>
     <div class="stats"><div><b>${r0(b)}</b>burnt</div><div><b>${r0(Math.max(0, left))}</b>kcal left</div><div><b>${r0(eaten.fibre)} g</b>fibre</div></div></section>
+  <section class="card"><div class="spread"><h2>Daily targets</h2><a class="small" href="#me">Change</a></div>
+    <p class="small" style="margin:-4px 0 4px">${T.tw ? `Set for your target weight of ${T.tw} kg.` : 'Set from ICMR-NIN 2020.'} Yellow means still below the average need.</p>${bars(eaten, T, ['kcal', 'protein', ...MICRO])}</section>
   <section class="card"><div class="spread"><h2>Today's goals</h2><span class="muted">${doneN} of ${daily.length} done</span></div>
   <div class="prog"><div style="width:${daily.length ? doneN / daily.length * 100 : 0}%"></div></div>
   <div style="margin-top:6px">${daily.length ? daily.map(g => goalRow(g)).join('') : '<div class="empty">No daily goals yet.</div>'}</div>
@@ -184,7 +236,10 @@ function vHome() {
 }
 
 function vPlan() {
-  const menu = menuOf(ui.plan), d = ui.planDate, day = menu[d] || {}, T = targets();
+  const menu = menuOf(ui.plan), d = ui.planDate, T = targets();
+  if (ui.plan === 'home' && d >= today() && !dayItems(menu[d]).length && !(S.presetSkip || {})[d]) { menu[d] = balancedDay(d, T); save(); }
+  const day = menu[d] || {};
+  const logD = (S.logs[S.me] || {})[d] || {};
   const tot = sum(dayItems(day));
   const wk = weekDays(d);
   let cal = '';
@@ -199,14 +254,15 @@ function vPlan() {
     cal = `<div class="spread"><button class="icon-btn" data-a="pmonth" data-d="-1" aria-label="Previous month">‹</button><b>${MON[m - 1]} ${y}</b><button class="icon-btn" data-a="pmonth" data-d="1" aria-label="Next month">›</button></div>
     <div class="month">${DOW.map(x => `<div class="h">${x[0]}</div>`).join('')}${cells.join('')}</div>`;
   }
-  return header('Menu', ui.plan === 'home' ? 'The home menu everyone sees. Vegetarian, cooked at home.' : 'Your own menu, just for you. Egg and outside food welcome.') + `<main>
+  return header('Menu', ui.plan === 'home' ? 'Everyone sees this menu. A balanced Indian day is filled in for you. Edit it freely.' : 'Your own menu, just for you. Egg and outside food welcome.') + `<main>
   <div class="seg" style="margin-bottom:12px"><button class="${ui.plan === 'home' ? 'on' : ''}" data-a="ptype" data-v="home">Home menu</button><button class="${ui.plan === 'personal' ? 'on' : ''}" data-a="ptype" data-v="personal">My menu</button></div>
   <section class="card"><div class="chips" style="margin-bottom:8px"><button class="chip ${ui.planView === 'week' ? 'on' : ''}" data-a="pview" data-v="week">Week</button><button class="chip ${ui.planView === 'month' ? 'on' : ''}" data-a="pview" data-v="month">Month</button></div>${cal}</section>
   <section class="card"><div class="spread"><h2>${nice(d)}</h2><span class="muted">${r0(tot.kcal)} kcal · ${r0(tot.protein)} g protein</span></div>
   ${D.SLOTS.map(([k, lab]) => `<div class="slot"><div class="slot-h"><h3>${lab}</h3><button class="btn sm ghost" data-a="addfood" data-ctx="plan" data-slot="${k}">+ Add</button></div>
-    ${(day[k] || []).length ? day[k].map((it, i) => itemRow(it, 'plan', i, k, true)).join('') : '<div class="empty">Nothing planned</div>'}</div>`).join('')}
-  <div class="row" style="margin-top:12px"><button class="btn soft sm" data-a="tplsheet">Use a template</button><button class="btn soft sm" data-a="copyweek">Copy day to whole week</button><button class="btn soft sm" data-a="copymonth">Copy week to next 3 weeks</button><button class="btn ghost sm" data-a="clearday">Clear day</button></div></section>
-  <section class="card"><h2>This day vs your targets</h2>${bars(tot, T, ['kcal', 'protein', ...MICRO])}</section></main>`;
+    ${(day[k] || []).length ? day[k].map((it, i) => { const src = ui.plan + ':' + k + ':' + i + ':' + it.f, on = (logD[k] || []).some(x => x.src === src); return `<div class="eatrow"><input type="checkbox" class="tick" data-c="eat" data-slot="${k}" data-i="${i}" ${on ? 'checked' : ''} aria-label="Ate ${esc(FOOD[it.f]?.name)}">${itemRow(it, 'plan', i, k, true)}</div>`; }).join('') : '<div class="empty">Nothing planned</div>'}</div>`).join('')}
+  <p class="small">Tick what you ate. It goes straight to your Calories tab.</p>
+  <div class="row" style="margin-top:12px"><button class="btn soft sm" data-a="preset">Balanced preset</button><button class="btn soft sm" data-a="tplsheet">Use a template</button><button class="btn soft sm" data-a="copyweek">Copy day to whole week</button><button class="btn soft sm" data-a="copymonth">Copy week to next 3 weeks</button><button class="btn ghost sm" data-a="clearday">Clear day</button></div></section>
+  </main>`;
 }
 
 function vLog() {
@@ -258,63 +314,17 @@ function vGoals() {
   <form id="goalform" class="row" style="margin-top:12px"><input id="goaltitle" placeholder="Add a ${ui.gPeriod} goal" style="flex:1"><button class="btn">Add</button></form></section></main>`;
 }
 
-function shopping(wkStart) {
-  const ppl = S.users.length, need = {};
-  for (const d of weekDays(wkStart)) for (const it of dayItems(S.menus.home[d])) {
-    const fd = FOOD[it.f]; if (!fd) continue;
-    for (const [ing, g] of Object.entries(fd.ing)) need[ing] = (need[ing] || 0) + g * it.q * ppl;
-  }
-  const byCat = {};
-  for (const [ing, g] of Object.entries(need)) { const c = D.ING[ing] || 'Other'; (byCat[c] = byCat[c] || []).push([ing, g]); }
-  return byCat;
-}
-const fmtQty = (ing, g) => ['Banana', 'Guava', 'Orange', 'Amla', 'Apple', 'Eggs'].includes(ing) ? `${r0(g)} pcs` : ['Milk', 'Curd'].includes(ing) ? (g >= 1000 ? `${r1(g / 1000)} L` : `${r0(g)} ml`) : g >= 1000 ? `${r1(g / 1000)} kg` : `${r0(g / 10) * 10} g`;
 function vGroc() {
-  let body = '';
-  if (ui.groc === 'list') {
-    const wk = monday(ui.grocWeek), byCat = shopping(wk), bk = S.bought[wk] || {};
-    body = `<section class="card"><div class="spread"><button class="icon-btn" data-a="gweek" data-d="-7" aria-label="Previous week">‹</button><b>Week of ${nice(wk)}</b><button class="icon-btn" data-a="gweek" data-d="7" aria-label="Next week">›</button></div>
-    <p class="small">From the home menu, for ${S.users.length} people, raw weights. Tick items as you buy them.</p></section>
-    ${Object.keys(byCat).length ? D.CATS.filter(c => byCat[c]).map(c => `<section class="card"><h3 style="margin-bottom:6px">${c}</h3>${byCat[c].sort().map(([ing, g]) => `<div class="goal ${bk[ing] ? 'done' : ''}"><input type="checkbox" class="tick" data-c="buy" data-ing="${esc(ing)}" ${bk[ing] ? 'checked' : ''} aria-label="${esc(ing)}"><div class="t">${esc(ing)}</div><span class="muted">${fmtQty(ing, g)}</span></div>`).join('')}</section>`).join('') : '<section class="card"><div class="empty">No home menu planned for this week yet.</div></section>'}`;
-  } else {
-    const m = ui.month, list = S.purchases.filter(p => p.date.slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1);
-    const total = list.reduce((a, p) => a + +p.amount, 0), byCat = {}, paid = {};
-    const owe = {}, ids = S.users.map(u => u.id);
-    list.forEach(p => {
-      byCat[p.cat] = (byCat[p.cat] || 0) + +p.amount; paid[p.paidBy] = (paid[p.paidBy] || 0) + +p.amount;
-      const sw = (p.splitWith && p.splitWith.length ? p.splitWith : ids);
-      sw.forEach(x => owe[x] = (owe[x] || 0) + +p.amount / sw.length);
-    });
-    const max = Math.max(1, ...Object.values(byCat));
-    const nameOf = id => S.users.find(u => u.id === id)?.name || 'Former user';
-    const people = [...new Set([...ids, ...Object.keys(paid), ...Object.keys(owe)])];
-    const bal = Object.fromEntries(people.map(x => [x, (paid[x] || 0) - (owe[x] || 0)]));
-    // who pays whom, fewest payments
-    const cred = people.filter(x => bal[x] > 0.5).map(x => [x, bal[x]]).sort((a, b) => b[1] - a[1]);
-    const debt = people.filter(x => bal[x] < -0.5).map(x => [x, -bal[x]]).sort((a, b) => b[1] - a[1]);
-    const settle = [];
-    for (let i = 0, j = 0; i < debt.length && j < cred.length;) {
-      const amt = Math.min(debt[i][1], cred[j][1]); settle.push([debt[i][0], cred[j][0], amt]);
-      debt[i][1] -= amt; cred[j][1] -= amt; if (debt[i][1] < 0.5) i++; if (cred[j][1] < 0.5) j++;
-    }
-    const [y, mo] = m.split('-').map(Number);
-    body = `<section class="card"><div class="spread"><button class="icon-btn" data-a="gmonth" data-d="-1" aria-label="Previous month">‹</button><b>${MON[mo - 1]} ${y}</b><button class="icon-btn" data-a="gmonth" data-d="1" aria-label="Next month">›</button></div>
-      <div class="big">${rupee(total)}</div><div class="muted">household total this month</div></section>
-    <section class="card"><h2>Split</h2><div class="list">${people.map(x => `<div class="li"><span>${esc(nameOf(x))}<br><span class="small">paid ${rupee(paid[x] || 0)} · share ${rupee(owe[x] || 0)}</span></span><b style="color:${bal[x] >= 0 ? 'var(--sage)' : 'var(--clay)'}">${Math.abs(bal[x]) < 0.5 ? 'settled' : (bal[x] > 0 ? 'gets back ' : 'owes ') + rupee(Math.abs(bal[x]))}</b></div>`).join('')}</div>
-      ${settle.length ? `<h3 style="margin:12px 0 4px">To settle up</h3>${settle.map(([a, b, m]) => `<div class="small">${esc(nameOf(a))} pays ${esc(nameOf(b))} <b>${rupee(m)}</b></div>`).join('')}` : ''}</section>
-    <section class="card"><h2>By category</h2><div class="money-bars">${Object.keys(byCat).length ? Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<div class="bar"><span>${esc(c)}</span><div class="track"><div class="fill" style="width:${v / max * 100}%"></div></div><span class="v">${rupee(v)}</span></div>`).join('') : '<div class="empty">No spending this month yet.</div>'}</div></section>
-    <section class="card"><h2>Add a bill</h2><form id="buyform" class="grid2">
-      <label class="f">Item<input id="buyitem" placeholder="Vegetables from market" required></label>
-      <label class="f">Amount (₹)<input id="buyamt" type="number" inputmode="decimal" min="0" step="any" required></label>
-      <label class="f">Category<select id="buycat">${D.CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
-      <label class="f">Date<input id="buydate" type="date" value="${today()}"></label>
-      <label class="f">Paid by<select id="buyby">${S.users.map(u => `<option value="${u.id}" ${u.id === S.me ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
-      <div class="f" style="grid-column:1/-1"><span>Split between</span><div class="chips" style="flex-wrap:wrap">${S.users.map(u => `<label class="chip pick"><input type="checkbox" name="sw" value="${esc(u.id)}" checked> ${esc(u.name)}</label>`).join('')}</div></div>
-      <div style="align-self:end"><button class="btn" style="width:100%">Save bill</button></div></form></section>
-    <section class="card"><h2>Bills</h2><div class="list">${list.length ? list.map(p => `<div class="li"><span>${esc(p.item)}<br><span class="small">${nice(p.date)} · ${esc(p.cat)} · paid by ${esc(nameOf(p.paidBy))}${p.splitWith && p.splitWith.length && p.splitWith.length < ids.length ? ' · split with ' + p.splitWith.map(x => esc(nameOf(x))).join(', ') : ' · split with all'}</span></span><span>${rupee(p.amount)} <button class="icon-btn" data-a="delbuy" data-id="${p.id}" aria-label="Delete bill">×</button></span></div>`).join('') : '<div class="empty">No bills yet.</div>'}</div></section>`;
-  }
-  return header('Groceries', 'Shopping lists and shared household bills.') + `<main>
-  <div class="seg" style="margin-bottom:12px"><button class="${ui.groc === 'list' ? 'on' : ''}" data-a="gtab" data-v="list">Shopping list</button><button class="${ui.groc === 'spend' ? 'on' : ''}" data-a="gtab" data-v="spend">Household expenses</button></div>${body}</main>`;
+  const L = S.glists || (S.glists = []);
+  const pending = L.flatMap(l => l.items.filter(x => x.done && !x.asked).map(x => x.t));
+  return header('Groceries', 'Your shopping lists, shared with everyone.') + `<main>
+  ${pending.length ? `<section class="note"><b>${pending.length} item${pending.length > 1 ? 's' : ''} bought.</b> Add an expense for ${esc(pending.slice(0, 3).join(', '))}${pending.length > 3 ? '…' : ''}?
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-a="gexp">Add expense</button><button class="btn sm ghost" data-a="gnot">Not now</button></div></section>` : ''}
+  <section class="card"><h2>Create a list</h2><form id="glform" class="row"><input id="glname" placeholder="Weekly vegetables" style="flex:1" required><button class="btn">Create</button></form></section>
+  ${L.length ? L.map(l => { const done = l.items.filter(x => x.done).length; return `<section class="card"><div class="spread"><h2>${esc(l.name)}</h2><span class="muted">${done} of ${l.items.length}</span></div>
+    ${l.items.map(x => `<div class="goal ${x.done ? 'done' : ''}"><input type="checkbox" class="tick" data-c="gitem" data-l="${l.id}" data-id="${x.id}" ${x.done ? 'checked' : ''} aria-label="${esc(x.t)}"><div class="t">${esc(x.t)}</div><button class="icon-btn" data-a="gdelitem" data-l="${l.id}" data-id="${x.id}" aria-label="Remove item">×</button></div>`).join('') || '<div class="empty">No items yet.</div>'}
+    <form class="row gaddform" data-l="${l.id}" style="margin-top:8px"><input name="t" placeholder="Add item, e.g. Toor dal 1 kg" style="flex:1" required><button class="btn soft">Add</button></form>
+    <div class="row" style="margin-top:8px">${done ? `<button class="btn ghost sm" data-a="gclear" data-l="${l.id}">Remove ticked</button>` : ''}<button class="btn ghost sm" data-a="gdellist" data-l="${l.id}">Delete list</button></div></section>`; }).join('') : '<section class="card"><div class="empty">No lists yet. Create one above.</div></section>'}</main>`;
 }
 
 function vMe() {
@@ -324,7 +334,7 @@ function vMe() {
   <section class="card"><h2>Your numbers</h2>
     ${T.ready ? `<div class="grid2"><div><div class="big">${r1(T.bmi)}</div><div class="muted">BMI · ${bmiLabel(T.bmi)}</div></div><div><div class="big">${r0(T.bmr)}</div><div class="muted">BMR, kcal at rest</div></div>
     <div><div class="big">${r0(T.t.kcal)}</div><div class="muted">daily calorie target</div></div><div><div class="big">${r0(T.t.protein)} g</div><div class="muted">daily protein</div></div></div>
-    <p class="small">Indian BMI ranges: healthy 18.5 to 22.9, overweight from 23, obese from 25. ${T.bmi > 23 ? `Targets use a healthy-range weight of ${r1(T.calcW)} kg. ` : ''}${p.goal === 'lose' ? 'Weight-loss mode takes 500 kcal off, never below 1,000 kcal.' : ''}</p>`
+    <p class="small">Indian BMI ranges: healthy 18.5 to 22.9, overweight from 23, obese from 25. ${T.tw ? `Targets are set for your target weight of ${T.tw} kg.` : `${T.bmi > 23 ? `Targets use a healthy-range weight of ${r1(T.calcW)} kg. ` : ''}${p.goal === 'lose' ? 'Weight-loss mode takes 500 kcal off, never below 1,000 kcal.' : ''}`}</p>`
       : '<p class="muted">Add your height and weight below to see BMI, BMR and your targets.</p>'}</section>
   <section class="card"><h2>Profile</h2><div class="grid2">
     <label class="f">Sex${sel('p_sex', [['female', 'Female'], ['male', 'Male']], p.sex)}</label>
@@ -333,6 +343,11 @@ function vMe() {
     <label class="f">Activity${sel('p_activity', [['sedentary', 'Mostly sitting'], ['moderate', 'Moderately active'], ['heavy', 'Very active']], p.activity)}</label>
     <label class="f">Diet${sel('p_diet', [['veg', 'Vegetarian'], ['veg-egg', 'Vegetarian + egg']], p.diet)}</label>
     <label class="f">Goal${sel('p_goal', [['lose', 'Lose weight'], ['maintain', 'Maintain']], p.goal)}</label></div></section>
+  <section class="card"><h2>My daily targets</h2><p class="small">Set a target weight and your calories and protein are worked out for it (ICMR kcal per kg × target weight, 1 g protein per kg). You can also type your own numbers.</p><div class="grid2">
+    <label class="f">Target weight (kg)<input id="p_targetW" data-c="prof" type="number" inputmode="decimal" step="0.5" placeholder="60" value="${esc(p.targetW || '')}"></label>
+    <div class="f"><span>Time to goal</span><b style="font-size:18px">${T.weeks ? `about ${T.weeks} weeks` : '–'}</b><span class="small">${T.weeks ? 'at a safe 0.5 kg a week' : ''}</span></div>
+    <label class="f">Custom calories (optional)<input id="p_kcalCustom" data-c="prof" type="number" inputmode="numeric" placeholder="${r0(T.t.kcal)}" value="${esc(p.kcalCustom || '')}"></label>
+    <label class="f">Custom protein g (optional)<input id="p_proteinCustom" data-c="prof" type="number" inputmode="numeric" placeholder="${r0(T.t.protein)}" value="${esc(p.proteinCustom || '')}"></label></div></section>
   <section class="card"><h2>Weight</h2><form id="wform" class="row"><input id="wkg" type="number" inputmode="decimal" step="0.1" placeholder="Weight in kg" style="flex:1" required><button class="btn">Save</button></form>
     <div class="list" style="margin-top:8px">${ws.slice(0, 8).map(w => `<div class="li"><span>${nice(w.date)}</span><b>${w.kg} kg</b></div>`).join('') || '<div class="empty">No weight saved yet.</div>'}</div></section>
   ${isAdmin() ? `<section class="card"><h2>Users</h2><p class="small">Only you (admin) can add or remove people. They create their password in the app using the email you add here.</p><div class="list">${S.users.map(u => `<div class="li"><span>${esc(u.name)}<br><span class="small">${esc(u.email || 'no email yet')} · ${u.role}</span></span>${u.id !== S.me ? `<button class="icon-btn" data-a="deluser" data-id="${u.id}" aria-label="Remove user">×</button>` : ''}</div>`).join('')}</div>
@@ -343,7 +358,7 @@ function vMe() {
   <p class="small" style="padding:0 6px">Targets from ICMR-NIN Nutrient Requirements for Indians (2020) and Dietary Guidelines for Indians (2024). Food values are approximate. General guidance, not medical advice.</p></main>`;
 }
 
-const PCATS = ['Food and eating out', 'Travel', 'Shopping', 'Bills and recharge', 'Health and beauty', 'Fitness', 'Gifts', 'Other'];
+const PCATS = ['Groceries', 'Food and eating out', 'Travel', 'Shopping', 'Bills and recharge', 'Health and beauty', 'Fitness', 'Gifts', 'Other'];
 function calcEval(expr) {
   const t = expr.match(/\d*\.?\d+|[+\-×÷]/g); if (!t) return 0;
   const vals = [], ops = [];
@@ -361,23 +376,42 @@ function calcEval(expr) {
 function vExp() {
   let body = '';
   if (ui.exp === 'mine') {
-    const m = ui.expMonth, mine = ((S.pexp || {})[S.me] || []).filter(p => p.date.slice(0, 7) === m).sort((a, b) => a.date < b.date ? 1 : -1);
-    const total = mine.reduce((a, p) => a + +p.amount, 0), byCat = {};
-    mine.forEach(p => byCat[p.cat] = (byCat[p.cat] || 0) + +p.amount);
-    const budget = +((S.pbudget || {})[S.me] || 0), max = Math.max(1, ...Object.values(byCat));
+    const m = ui.expMonth, me_ = S.me, nameOf = id => id === me_ ? 'You' : (S.users.find(u => u.id === id)?.name || 'Former user');
+    const own = ((S.pexp || {})[me_] || []).filter(p => p.date.slice(0, 7) === m).map(p => ({ ...p, mine: +p.amount, kind: 'own' }));
+    const sp = (S.splits || []).filter(x => x.date.slice(0, 7) === m && !x.settle && (x.paidBy === me_ || x.shares[me_] != null)).map(x => ({ ...x, mine: +(x.shares[me_] || 0), kind: 'split' }));
+    const all = [...own, ...sp].sort((a, b) => a.date < b.date ? 1 : -1);
+    const total = all.reduce((a, p) => a + p.mine, 0), byCat = {};
+    all.forEach(p => byCat[p.cat] = (byCat[p.cat] || 0) + p.mine);
+    const budget = +((S.pbudget || {})[me_] || 0), max = Math.max(1, ...Object.values(byCat));
+    // balances with each person, all time
+    const bal = {};
+    for (const x of S.splits || []) {
+      if (x.paidBy === me_) for (const [o, v] of Object.entries(x.shares)) { if (o !== me_) bal[o] = (bal[o] || 0) + +v; }
+      else if (x.shares[me_] != null) bal[x.paidBy] = (bal[x.paidBy] || 0) - +x.shares[me_];
+    }
+    const owes = Object.entries(bal).filter(([, v]) => Math.abs(v) >= 1);
+    const ef = ui.ef, others = S.users;
     const [y, mo] = m.split('-').map(Number);
+    const splitUI = ef.split ? `<div class="f" style="grid-column:1/-1"><span>Split with</span><div class="chips" style="flex-wrap:wrap">${others.map(u => `<label class="chip pick"><input type="checkbox" data-c="efwith" value="${esc(u.id)}" ${ef.with.includes(u.id) ? 'checked' : ''}> ${esc(u.id === me_ ? 'Me' : u.name)}</label>`).join('')}</div></div>
+      <div style="grid-column:1/-1"><div class="seg">${[['equal', 'Equally'], ['amount', 'By amount'], ['percent', 'By %']].map(([k, l]) => `<button type="button" class="${ef.mode === k ? 'on' : ''}" data-a="efmode" data-v="${k}">${l}</button>`).join('')}</div>
+      ${ef.mode === 'equal' ? `<p class="small">${ef.with.length ? `${rupee((+ef.amt || 0) / ef.with.length)} each for ${ef.with.length} people` : 'Pick people above'}</p>` : ef.with.map(id => `<label class="f" style="margin-top:6px">${esc(id === me_ ? 'Me' : nameOf(id))} ${ef.mode === 'percent' ? '(%)' : '(₹)'}<input type="number" inputmode="decimal" min="0" step="any" data-ef="v:${esc(id)}" value="${esc(ef.vals[id] ?? '')}"></label>`).join('')}</div>` : '';
     body = `<section class="card"><div class="spread"><button class="icon-btn" data-a="emonth" data-d="-1" aria-label="Previous month">‹</button><b>${MON[mo - 1]} ${y}</b><button class="icon-btn" data-a="emonth" data-d="1" aria-label="Next month">›</button></div>
-      <div class="big">${rupee(total)}</div><div class="muted">spent this month${budget ? ` · ${total <= budget ? rupee(budget - total) + ' left of ' : rupee(total - budget) + ' over '}${rupee(budget)} budget` : ''}</div>
+      <div class="big">${rupee(total)}</div><div class="muted">your spending this month${budget ? ` · ${total <= budget ? rupee(budget - total) + ' left of ' : rupee(total - budget) + ' over '}${rupee(budget)} budget` : ''}</div>
       ${budget ? `<div class="prog"><div style="width:${Math.min(100, total / budget * 100)}%;background:${total > budget ? 'var(--rose)' : 'var(--mustard)'}"></div></div>` : ''}
       <form id="bform" class="row" style="margin-top:12px"><input id="pbudget" type="number" inputmode="decimal" min="0" placeholder="Monthly budget (₹)" value="${budget || ''}" style="flex:1"><button class="btn soft">Set budget</button></form></section>
+    ${owes.length ? `<section class="card"><h2>Split balances</h2><div class="list">${owes.map(([o, v]) => `<div class="li"><span>${v > 0 ? `${esc(nameOf(o))} owes you` : `You owe ${esc(nameOf(o))}`}</span><span><b style="color:${v > 0 ? 'var(--sage)' : 'var(--clay)'}">${rupee(Math.abs(v))}</b> <button class="btn sm soft" data-a="settle" data-o="${esc(o)}" data-v="${v}">Settled</button></span></div>`).join('')}</div></section>` : ''}
     <section class="card"><h2>Add an expense</h2><form id="pexpform" class="grid2">
-      <label class="f">What for<input id="pitem" placeholder="Coffee with friends" required></label>
-      <label class="f">Amount (₹)<input id="pamt" type="number" inputmode="decimal" min="0" step="any" required value="${ui.prefill || ''}"></label>
-      <label class="f">Category<select id="pcat">${PCATS.map(c => `<option>${c}</option>`).join('')}</select></label>
-      <label class="f">Date<input id="pdate" type="date" value="${today()}"></label>
+      <label class="f">What for<input id="pitem" data-ef="item" placeholder="Dinner with friends" required value="${esc(ef.item)}"></label>
+      <label class="f">Amount (₹)<input id="pamt" data-ef="amt" type="number" inputmode="decimal" min="0" step="any" required value="${esc(ef.amt)}"></label>
+      <label class="f">Category<select id="pcat" data-ef="cat">${PCATS.map(c => `<option ${ef.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label class="f">Date<input id="pdate" data-ef="date" type="date" value="${esc(ef.date || today())}"></label>
+      <label class="chip pick" style="grid-column:1/-1;justify-self:start"><input type="checkbox" data-c="efsplit" ${ef.split ? 'checked' : ''}> Split with others (I paid)</label>
+      ${splitUI}
       <div></div><div style="align-self:end"><button class="btn" style="width:100%">Save</button></div></form></section>
     <section class="card"><h2>By category</h2><div class="money-bars">${Object.keys(byCat).length ? Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<div class="bar"><span>${esc(c)}</span><div class="track"><div class="fill" style="width:${v / max * 100}%"></div></div><span class="v">${rupee(v)}</span></div>`).join('') : '<div class="empty">Nothing spent this month yet.</div>'}</div></section>
-    <section class="card"><h2>Expenses</h2><div class="list">${mine.length ? mine.map(p => `<div class="li"><span>${esc(p.item)}<br><span class="small">${nice(p.date)} · ${esc(p.cat)}</span></span><span>${rupee(p.amount)} <button class="icon-btn" data-a="delpexp" data-id="${p.id}" aria-label="Delete expense">×</button></span></div>`).join('') : '<div class="empty">No expenses yet.</div>'}</div></section>`;
+    <section class="card"><h2>Expenses</h2><div class="list">${all.length ? all.map(p => p.kind === 'own'
+      ? `<div class="li"><span>${esc(p.item)}<br><span class="small">${nice(p.date)} · ${esc(p.cat)}</span></span><span>${rupee(p.amount)} <button class="icon-btn" data-a="delpexp" data-id="${p.id}" aria-label="Delete expense">×</button></span></div>`
+      : `<div class="li"><span>${esc(p.item)} <span class="tag">split</span><br><span class="small">${nice(p.date)} · ${nameOf(p.paidBy)} paid ${rupee(p.amount)} · ${Object.entries(p.shares).map(([o, v]) => `${esc(nameOf(o))} ${rupee(v)}`).join(', ')}</span></span><span>${rupee(p.mine)} ${p.paidBy === me_ ? `<button class="icon-btn" data-a="delsplit" data-id="${p.id}" aria-label="Delete split">×</button>` : ''}</span></div>`).join('') : '<div class="empty">No expenses yet.</div>'}</div></section>`;
   } else {
     const res = calcEval(ui.calc), ppl = ui.split || 2;
     const keys = ['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '-', '1', '2', '3', '+', '00', '0', '.', '='];
@@ -387,7 +421,7 @@ function vExp() {
       <div class="big" style="margin-top:8px">${rupee(res / ppl)} <span class="muted">each</span></div></section>
     <button class="btn" style="width:100%" data-a="calcadd">Add ${rupee(res)} to my expenses</button>`;
   }
-  return header('Expenses', 'Your own spending. Only you see this.') + `<main>
+  return header('Expenses', 'Your spending. Split items are shared with the people in them.') + `<main>
   <div class="seg" style="margin-bottom:12px"><button class="${ui.exp === 'mine' ? 'on' : ''}" data-a="etab" data-v="mine">My expenses</button><button class="${ui.exp === 'calc' ? 'on' : ''}" data-a="etab" data-v="calc">Calculator</button></div>${body}</main>`;
 }
 
@@ -496,7 +530,7 @@ const A = {
       for (let w = 1; w <= 3; w++) wk.forEach(d => { m[addDays(d, 7 * w)] = JSON.parse(JSON.stringify(m[d] || {})); }); commit('Copied to the next 3 weeks');
     });
   },
-  clearday() { confirmThen('Clear this day?', `All meals on ${nice(ui.planDate)} will be removed.`, 'Clear', () => { delete menuOf(ui.plan)[ui.planDate]; commit('Cleared'); }); },
+  clearday() { confirmThen('Clear this day?', `All meals on ${nice(ui.planDate)} will be removed.`, 'Clear', () => { delete menuOf(ui.plan)[ui.planDate]; (S.presetSkip = S.presetSkip || {})[ui.planDate] = true; commit('Cleared'); }); },
   lday(e) { ui.logDate = addDays(ui.logDate, +e.dataset.d); render(); },
   delact(e) { S.acts[S.me][ui.logDate].splice(+e.dataset.i, 1); commit(); },
   gper(e) { ui.gPeriod = e.dataset.v; render(); },
@@ -505,6 +539,36 @@ const A = {
   gweek(e) { ui.grocWeek = addDays(ui.grocWeek, +e.dataset.d); render(); },
   gmonth(e) { const [y, m] = ui.month.split('-').map(Number), d = new Date(y, m - 1 + +e.dataset.d, 1); ui.month = ds(d).slice(0, 7); render(); },
   delbuy(e) { S.purchases = S.purchases.filter(p => p.id !== e.dataset.id); commit('Bill deleted'); },
+  preset() {
+    const m = menuOf(ui.plan), d = ui.planDate;
+    confirmThen('Fill with a balanced day?', `${nice(d)} will be replaced with a balanced Indian vegetarian day for your targets.`, 'Fill', () => {
+      m[d] = balancedDay(d, targets());
+      if (ui.plan === 'home') for (const k in m[d]) m[d][k] = m[d][k].filter(x => !FOOD[x.f]?.egg);
+      if (S.presetSkip) delete S.presetSkip[d];
+      commit('Balanced day added');
+    });
+  },
+  efmode(e) { ui.ef.mode = e.dataset.v; render(); },
+  settle(e) {
+    const o = e.dataset.o, v = +e.dataset.v, amt = Math.abs(v);
+    confirmThen('Mark as settled?', `${rupee(amt)} between you and ${S.users.find(u => u.id === o)?.name || 'them'} will be cleared.`, 'Settled', () => {
+      // a payment from the debtor to the creditor cancels the balance
+      const from = v > 0 ? o : S.me, to = v > 0 ? S.me : o;
+      (S.splits = S.splits || []).push({ id: uid(), item: 'Settled up', amount: amt, cat: 'Other', date: today(), paidBy: from, shares: { [to]: amt }, settle: true });
+      commit('Settled');
+    });
+  },
+  delsplit(e) { confirmThen('Delete this split?', 'It will be removed for everyone in it.', 'Delete', () => { S.splits = S.splits.filter(x => x.id !== e.dataset.id); commit('Deleted'); }); },
+  gexp() {
+    const items = (S.glists || []).flatMap(l => l.items.filter(x => x.done && !x.asked));
+    items.forEach(x => x.asked = true);
+    ui.ef = { ...ui.ef, item: 'Groceries: ' + items.map(x => x.t).join(', ').slice(0, 80), cat: 'Groceries', amt: '', date: today() };
+    ui.exp = 'mine'; save(); location.hash = 'expenses';
+  },
+  gnot() { (S.glists || []).forEach(l => l.items.forEach(x => { if (x.done) x.asked = true; })); commit(); },
+  gdelitem(e) { const l = S.glists.find(x => x.id === e.dataset.l); l.items = l.items.filter(x => x.id !== e.dataset.id); commit(); },
+  gclear(e) { const l = S.glists.find(x => x.id === e.dataset.l); l.items = l.items.filter(x => !x.done); commit('Removed ticked items'); },
+  gdellist(e) { const l = S.glists.find(x => x.id === e.dataset.l); confirmThen('Delete list?', `"${l.name}" will be deleted for everyone.`, 'Delete', () => { S.glists = S.glists.filter(x => x !== l); commit('List deleted'); }); },
   etab(e) { ui.exp = e.dataset.v; render(); },
   emonth(e) { const [y, m] = ui.expMonth.split('-').map(Number), d = new Date(y, m - 1 + +e.dataset.d, 1); ui.expMonth = ds(d).slice(0, 7); render(); },
   delpexp(e) { S.pexp[S.me] = S.pexp[S.me].filter(p => p.id !== e.dataset.id); commit('Expense deleted'); },
@@ -520,7 +584,7 @@ const A = {
     else c += k;
     ui.calc = c.slice(0, 40); render();
   },
-  calcadd() { const r = calcEval(ui.calc); if (!(r > 0)) return toast('Enter an amount first'); ui.prefill = r; ui.exp = 'mine'; render(); $('#pitem').focus(); },
+  calcadd() { const r = calcEval(ui.calc); if (!(r > 0)) return toast('Enter an amount first'); ui.ef.amt = r; ui.exp = 'mine'; render(); $('#pitem').focus(); },
   signout() { cloud.signOut(); },
   relogin() { cloud.login(); },
   signup() { cloud.login('signup'); },
@@ -538,6 +602,7 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('change', ev => {
   const e = ev.target;
+  if (e.dataset.ef) { const f = e.dataset.ef; if (f.startsWith('v:')) ui.ef.vals[f.slice(2)] = e.value; else ui.ef[f] = e.value; }
   if (e.dataset.c === 'tick') {
     const g = S.goals[S.me].find(x => x.id === e.dataset.id), k = pkey(g.period);
     if (e.checked) g.done[k] = true; else delete g.done[k];
@@ -546,11 +611,26 @@ document.addEventListener('change', ev => {
     const wk = monday(ui.grocWeek), b = S.bought[wk] || (S.bought[wk] = {});
     if (e.checked) b[e.dataset.ing] = true; else delete b[e.dataset.ing];
     commit();
+  } else if (e.dataset.c === 'eat') {
+    const k = e.dataset.slot, i = +e.dataset.i, d = ui.planDate, it = (menuOf(ui.plan)[d] || {})[k][i];
+    const src = ui.plan + ':' + k + ':' + i + ':' + it.f, L = S.logs[S.me] || (S.logs[S.me] = {}), day = L[d] || (L[d] = {});
+    day[k] = (day[k] || []).filter(x => x.src !== src);
+    if (e.checked) day[k].push({ f: it.f, q: it.q, src });
+    commit(e.checked ? 'Logged in Calories' : 'Removed from Calories');
+  } else if (e.dataset.c === 'gitem') {
+    const l = S.glists.find(x => x.id === e.dataset.l), it = l.items.find(x => x.id === e.dataset.id);
+    it.done = e.checked; if (!e.checked) it.asked = false; commit();
+  } else if (e.dataset.c === 'efsplit') {
+    ui.ef.split = e.checked; if (e.checked && !ui.ef.with.length) ui.ef.with = S.users.map(u => u.id); render();
+  } else if (e.dataset.c === 'efwith') {
+    const v = e.value; ui.ef.with = e.checked ? [...new Set([...ui.ef.with, v])] : ui.ef.with.filter(x => x !== v); render();
   } else if (e.dataset.c === 'prof') {
     prof()[e.id.slice(2)] = e.value; commit();
   } else if (e.id === 'actname' || e.id === 'actmin') estimateAct();
 });
 document.addEventListener('input', ev => {
+  const f = ev.target.dataset?.ef;
+  if (f) { if (f.startsWith('v:')) ui.ef.vals[f.slice(2)] = ev.target.value; else ui.ef[f] = ev.target.value; }
   if (ev.target.id === 'foodq') { ui.q = ev.target.value; renderFoodList(); }
   if (ev.target.id === 'actmin') estimateAct();
 });
@@ -575,9 +655,30 @@ document.addEventListener('submit', ev => {
     S.purchases.push({ id: uid(), item: $('#buyitem').value.trim(), amount: +$('#buyamt').value, cat: $('#buycat').value, date: $('#buydate').value || today(), paidBy: $('#buyby').value, splitWith: [...document.querySelectorAll('#buyform input[name=sw]:checked')].map(x => x.value) });
     commit('Bill saved');
   } else if (id === 'pexpform') {
-    const P = S.pexp || (S.pexp = {});
-    (P[S.me] = P[S.me] || []).push({ id: uid(), item: $('#pitem').value.trim(), amount: +$('#pamt').value, cat: $('#pcat').value, date: $('#pdate').value || today() });
-    ui.prefill = ''; commit('Expense saved');
+    const ef = ui.ef, amount = +$('#pamt').value, item = $('#pitem').value.trim(), cat = $('#pcat').value, date = $('#pdate').value || today();
+    if (ef.split) {
+      if (!ef.with.length) return toast('Pick who to split with');
+      const shares = {};
+      if (ef.mode === 'equal') ef.with.forEach(x => shares[x] = Math.round(amount / ef.with.length * 100) / 100);
+      else {
+        const vals = ef.with.map(x => +(ef.vals[x] || 0)), tot = vals.reduce((a, b) => a + b, 0);
+        if (ef.mode === 'percent' && Math.abs(tot - 100) > 0.5) return toast(`Percentages add up to ${r1(tot)}%, not 100%`);
+        if (ef.mode === 'amount' && Math.abs(tot - amount) > 1) return toast(`Amounts add up to ${rupee(tot)}, not ${rupee(amount)}`);
+        ef.with.forEach((x, i) => shares[x] = ef.mode === 'percent' ? Math.round(amount * vals[i]) / 100 : vals[i]);
+      }
+      (S.splits = S.splits || []).push({ id: uid(), item, amount, cat, date, paidBy: S.me, shares });
+    } else {
+      const P = S.pexp || (S.pexp = {});
+      (P[S.me] = P[S.me] || []).push({ id: uid(), item, amount, cat, date });
+    }
+    ui.ef = { item: '', amt: '', cat: ef.cat, date: '', split: false, with: [], mode: 'equal', vals: {} };
+    commit(ef.split ? 'Split saved and shared' : 'Expense saved');
+  } else if (id === 'glform') {
+    (S.glists = S.glists || []).unshift({ id: uid(), name: $('#glname').value.trim(), items: [] }); commit('List created');
+  } else if (ev.target.classList.contains('gaddform')) {
+    const l = S.glists.find(x => x.id === ev.target.dataset.l), t = ev.target.elements.t.value.trim(); if (!t) return;
+    l.items.push({ id: uid(), t, done: false }); commit();
+    setTimeout(() => document.querySelector(`.gaddform[data-l="${l.id}"] input`)?.focus(), 0);
   } else if (id === 'bform') {
     (S.pbudget || (S.pbudget = {}))[S.me] = +$('#pbudget').value || 0; commit('Budget set');
   } else if (id === 'wform') {
@@ -599,7 +700,7 @@ addEventListener('hashchange', () => { ui.sheet = null; render(); scrollTo(0, 0)
 function start(data) {
   if (cloud.on) return cloud.boot();
   S = load() || (data && data.S) || seed();
-  S.pexp = S.pexp || {}; S.pbudget = S.pbudget || {};
+  S.pexp = S.pexp || {}; S.pbudget = S.pbudget || {}; S.glists = S.glists || []; S.splits = S.splits || [];
   save(); render();
   window.claude?.hot?.snapshot?.(() => ({ S }));
 }
@@ -629,7 +730,7 @@ const cloud = {
   },
   screen(inner) {
     $('#tabs').innerHTML = ''; $('#tabs').hidden = true; const fl = $('#pflag'); if (fl) fl.hidden = true;
-    $('#view').innerHTML = header('Nutri SiNi', 'Plan, eat, glow.').replace(/<a class="avatar"[^]*?<\/a>/, '') + `<main><section class="card">${inner}</section></main>`;
+    $('#view').innerHTML = header('Goals', 'Plan, eat, glow.').replace(/<a class="avatar"[^]*?<\/a>/, '') + `<main><section class="card">${inner}</section></main>`;
   },
   login(step, msg) {
     const pw = (id, ac) => `<input id="${id}" type="password" autocomplete="${ac}" placeholder="Password (8+ characters)" minlength="8" required>`;
@@ -694,7 +795,7 @@ const cloud = {
       logs: { [e]: P.logs || {} }, acts: { [e]: P.acts || {} },
       goals: { [e]: P.goals || base.goals.u1 },
       pexp: { [e]: P.pexp || [] }, pbudget: { [e]: P.pbudget || 0 },
-      bought: SH?.bought || {}, purchases: SH?.purchases || [],
+      bought: SH?.bought || {}, purchases: SH?.purchases || [], glists: SH?.glists || [], splits: SH?.splits || [], presetSkip: SH?.presetSkip || {},
     };
     this.lastShared = JSON.stringify(this.sharedOf());
     this.lastPersonal = SH && pe.data ? JSON.stringify(this.personalOf()) : '';
@@ -706,17 +807,29 @@ const cloud = {
     if (!S?.cloud) return;
     const { data } = await this.sb.from('shared').select('data').eq('id', 'home').maybeSingle();
     if (!data) return;
-    const SH = data.data; S.menus.home = SH.home || {}; S.bought = SH.bought || {}; S.purchases = SH.purchases || [];
+    const SH = data.data; S.menus.home = SH.home || {}; S.bought = SH.bought || {}; S.purchases = SH.purchases || []; S.glists = SH.glists || []; S.splits = SH.splits || []; S.presetSkip = SH.presetSkip || {};
     this.lastShared = JSON.stringify(this.sharedOf());
     render();
   },
-  sharedOf() { return { home: S.menus.home, bought: S.bought, purchases: S.purchases }; },
+  sharedOf() { return { home: S.menus.home, bought: S.bought, purchases: S.purchases, glists: S.glists || [], splits: S.splits || [], presetSkip: S.presetSkip || {} }; },
   personalOf() { const e = S.me; return { profile: S.profiles[e], weights: S.weights[e], menu: S.menus.personal[e], logs: S.logs[e], acts: S.acts[e], goals: S.goals[e], pexp: S.pexp[e], pbudget: S.pbudget[e] }; },
   queue() { if (!S?.cloud) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 800); },
   async push() {
     const sh = this.sharedOf(), pe = this.personalOf(), now = new Date().toISOString();
     const jsh = JSON.stringify(sh), jpe = JSON.stringify(pe), jobs = [];
-    if (jsh !== this.lastShared) jobs.push(this.sb.from('shared').upsert({ id: 'home', data: sh, updated_by: S.me, updated_at: now }).then(r => { if (!r.error) this.lastShared = jsh; return r; }));
+    if (jsh !== this.lastShared) jobs.push((async () => {
+      // merge in lists and splits someone else added since we last loaded
+      const { data } = await this.sb.from('shared').select('data').eq('id', 'home').maybeSingle();
+      const R = data?.data, prev = this.lastShared ? JSON.parse(this.lastShared) : {};
+      if (R) for (const key of ['glists', 'splits']) {
+        const known = new Set((prev[key] || []).map(x => x.id)), mine = new Set((S[key] || []).map(x => x.id));
+        for (const x of R[key] || []) if (!mine.has(x.id) && !known.has(x.id)) (S[key] = S[key] || []).push(x);
+      }
+      const body = this.sharedOf(), j = JSON.stringify(body);
+      const r = await this.sb.from('shared').upsert({ id: 'home', data: body, updated_by: S.me, updated_at: now });
+      if (!r.error) { this.lastShared = j; if (j !== jsh) render(); }
+      return r;
+    })());
     if (jpe !== this.lastPersonal) jobs.push(this.sb.from('personal').upsert({ user_email: S.me, data: pe, updated_at: now }).then(r => { if (!r.error) this.lastPersonal = jpe; return r; }));
     const res = await Promise.all(jobs);
     if (res.some(r => r.error)) toast('Not saved to the cloud yet. Will retry.'), setTimeout(() => this.queue(), 5000);

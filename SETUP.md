@@ -1,4 +1,4 @@
-# Putting Nutri SiNi online (free)
+# Putting Goals online (free)
 
 Three free accounts, about 30 minutes in total. You only do this once.
 
