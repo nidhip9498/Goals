@@ -439,13 +439,14 @@ function sheet() {
     const home = ui.sheet.ctx === 'plan' && ui.plan === 'home';
     const groups = ['All', ...new Set(allFoods().map(x => x.group))];
     const q = ui.q.trim().toLowerCase();
-    const list = allFoods().filter(x => !(home && x.egg) && !(prof().diet === 'veg' && x.egg) && (ui.grp === 'All' || x.group === ui.grp) && (!q || (x.name + ' ' + x.tags.join(' ')).toLowerCase().includes(q)));
+    const list = allFoods().filter(x => !(home && x.egg) && !(prof().diet === 'veg' && x.egg) && (ui.grp === 'All' || x.group === ui.grp) && (!q || q.split(/\s+/).every(w => (x.name + ' ' + x.group + ' ' + x.tags.join(' ')).toLowerCase().includes(w))));
+    const cap = !q && ui.grp === 'All' ? 60 : 400;
     inner = `<div class="spread"><h2>Add to ${D.SLOTS.find(s => s[0] === ui.sheet.slot)[1].toLowerCase()}</h2><button class="icon-btn" data-a="close" aria-label="Close">×</button></div>
     ${home ? '<p class="small">Home menu: egg dishes are hidden because egg is not cooked at home.</p>' : ''}
     <input id="foodq" type="search" placeholder="Search uttapam, falafel, Lay's, whey…" value="${esc(ui.q)}" style="margin:8px 0">
     <button class="btn soft sm" data-a="cfood" style="margin-bottom:8px">+ Add your own or a packaged food</button>
     <div class="chips">${groups.map(g => `<button class="chip ${ui.grp === g ? 'on' : ''}" data-a="grp" data-v="${esc(g)}">${esc(g)}</button>`).join('')}</div>
-    <div id="foodlist">${list.map(x => `<div class="food"><div class="nm">${esc(x.name)}<small>${esc(x.serving)} · ${r0(x.n.kcal)} kcal · ${r1(x.n.protein)} g protein</small>${x.tags.slice(0, 3).map(t => `<span class="tag ${x.egg ? 'egg' : ''}">${esc(t)}</span>`).join('')}</div><button class="btn sm" data-a="pick" data-f="${x.id}">Add</button></div>`).join('') || '<div class="empty">No match.</div>'}</div>`;
+    <div id="foodlist">${list.length > cap ? `<p class="small">Showing ${cap} of ${list.length} foods. Search or tap a group to see the rest.</p>` : ''}${list.slice(0, cap).map(x => `<div class="food"><div class="nm">${esc(x.name)}<small>${esc(x.serving)} · ${r0(x.n.kcal)} kcal · ${r1(x.n.protein)} g protein</small>${x.tags.slice(0, 3).map(t => `<span class="tag ${x.egg ? 'egg' : ''}">${esc(t)}</span>`).join('')}</div><button class="btn sm" data-a="pick" data-f="${x.id}">Add</button></div>`).join('') || '<div class="empty">No match.</div>'}</div>`;
   } else if (ui.sheet.type === 'tpl') {
     inner = `<div class="spread"><h2>Day templates</h2><button class="icon-btn" data-a="close" aria-label="Close">×</button></div><p class="small">Replaces ${nice(ui.planDate)} on the ${ui.plan === 'home' ? 'home menu' : 'your menu'}.</p>
     ${(S.utemplates || []).length ? '<h3 style="margin:8px 0">Saved by you</h3>' + S.utemplates.map(t => { const tot = sum(Object.values(t.day).flat().map(([f, q]) => ({ f, q }))); return `<div class="row" style="flex-wrap:nowrap"><button class="tpl" style="flex:1" data-a="usetpl" data-id="${t.id}"><b>${esc(t.name)}</b><span class="small">${esc(t.note || '')} · about ${r0(tot.kcal)} kcal, ${r0(tot.protein)} g protein</span></button><button class="icon-btn" data-a="deltpl" data-id="${t.id}" aria-label="Delete template">×</button></div>`; }).join('') + '<h3 style="margin:12px 0 8px">Ready-made</h3>' : ''}
