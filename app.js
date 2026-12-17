@@ -28,7 +28,7 @@ function load() {
 }
 function save() {
   try { localStorage.setItem(cloud.on ? KEY + '.' + S.me : KEY, JSON.stringify(S)); } catch (e) { mem = S; }
-  if (cloud.on) cloud.queue();
+  if (cloud.on && S?.cloud) { try { localStorage.setItem(KEY + '.dirty.' + S.me, '1'); } catch (e) { } cloud.queue(); }
 }
 function seed() {
   const s = {
@@ -65,14 +65,17 @@ function seed() {
   weekDays(today()).forEach((d, i) => applyTemplate(s.menus.home, d, order[i]));
   return s;
 }
+const allTemplates = () => [...((S && S.utemplates) || []), ...D.TEMPLATES];
+const allFoods = () => [...D.FOODS, ...((S && S.cfoods) || [])];
+function syncFoods() { for (const x of (S && S.cfoods) || []) FOOD[x.id] = x; }
 function applyTemplate(menu, date, tid) {
-  const t = D.TEMPLATES.find(x => x.id === tid); if (!t) return;
+  const t = (tid && (S?.utemplates || []).find(x => x.id === tid)) || D.TEMPLATES.find(x => x.id === tid); if (!t) return;
   menu[date] = {};
   for (const [slot, items] of Object.entries(t.day)) menu[date][slot] = items.map(([f, q]) => ({ f, q }));
 }
 
 // ---------- ui state ----------
-const ui = { ef: { item: '', amt: '', cat: 'Food and eating out', date: '', split: false, with: [], mode: 'equal', vals: {} }, exp: 'mine', expMonth: today().slice(0, 7), calc: '', split: 2, prefill: '', plan: 'home', planDate: today(), planView: 'week', logDate: today(), gPeriod: 'daily', groc: 'list', grocWeek: today(), month: today().slice(0, 7), sheet: null, q: '', grp: 'All' };
+const ui = { cf: {}, ef: { item: '', amt: '', cat: 'Food and eating out', date: '', split: false, with: [], mode: 'equal', vals: {} }, exp: 'mine', expMonth: today().slice(0, 7), calc: '', split: 2, prefill: '', plan: 'home', planDate: today(), planView: 'week', logDate: today(), gPeriod: 'daily', groc: 'list', grocWeek: today(), month: today().slice(0, 7), sheet: null, q: '', grp: 'All' };
 const me = () => S.users.find(u => u.id === S.me) || S.users[0];
 const isAdmin = () => me().role === 'admin';
 const prof = (id = S.me) => S.profiles[id] || (S.profiles[id] = { sex: 'female', activity: 'sedentary', diet: 'veg-egg', goal: 'lose' });
@@ -257,11 +260,14 @@ function vPlan() {
   return header('Menu', ui.plan === 'home' ? 'Everyone sees this menu. A balanced Indian day is filled in for you. Edit it freely.' : 'Your own menu, just for you. Egg and outside food welcome.') + `<main>
   <div class="seg" style="margin-bottom:12px"><button class="${ui.plan === 'home' ? 'on' : ''}" data-a="ptype" data-v="home">Home menu</button><button class="${ui.plan === 'personal' ? 'on' : ''}" data-a="ptype" data-v="personal">My menu</button></div>
   <section class="card"><div class="chips" style="margin-bottom:8px"><button class="chip ${ui.planView === 'week' ? 'on' : ''}" data-a="pview" data-v="week">Week</button><button class="chip ${ui.planView === 'month' ? 'on' : ''}" data-a="pview" data-v="month">Month</button></div>${cal}</section>
+  ${(() => { const planned = wk.map(x => sum(dayItems(menu[x]))).filter(t => t.kcal > 0); return planned.length ? `<section class="card"><div class="spread"><h3>Week average</h3><span class="muted">${planned.length} day${planned.length > 1 ? 's' : ''} planned</span></div><div class="stats"><div><b>${r0(planned.reduce((a, t) => a + t.kcal, 0) / planned.length)}</b>kcal a day</div><div><b>${r0(planned.reduce((a, t) => a + t.protein, 0) / planned.length)} g</b>protein a day</div><div><b>${r0(T.t.kcal)}</b>your target</div></div></section>` : ''; })()}
   <section class="card"><div class="spread"><h2>${nice(d)}</h2><span class="muted">${r0(tot.kcal)} kcal · ${r0(tot.protein)} g protein</span></div>
+  <div class="met">${['kcal', 'protein', ...MICRO].map(k => { const n = D.NUTRIENTS.find(x => x[0] === k), p = T.t[k] ? tot[k] / T.t[k] : 0, ok = k === 'kcal' ? p >= 0.9 && p <= 1.1 : p >= 0.9; return `<span class="mchip ${ok ? 'ok' : p < 0.5 ? 'low' : ''}">${ok ? '✓ ' : ''}${n[3]} ${r0(p * 100)}%</span>`; }).join('')}</div>
+  <p class="small" style="margin-top:4px">Green means this day's menu meets that target. Add or swap dishes to fill the gaps.</p>
   ${D.SLOTS.map(([k, lab]) => `<div class="slot"><div class="slot-h"><h3>${lab}</h3><button class="btn sm ghost" data-a="addfood" data-ctx="plan" data-slot="${k}">+ Add</button></div>
     ${(day[k] || []).length ? day[k].map((it, i) => { const src = ui.plan + ':' + k + ':' + i + ':' + it.f, on = (logD[k] || []).some(x => x.src === src); return `<div class="eatrow"><input type="checkbox" class="tick" data-c="eat" data-slot="${k}" data-i="${i}" ${on ? 'checked' : ''} aria-label="Ate ${esc(FOOD[it.f]?.name)}">${itemRow(it, 'plan', i, k, true)}</div>`; }).join('') : '<div class="empty">Nothing planned</div>'}</div>`).join('')}
   <p class="small">Tick what you ate. It goes straight to your Calories tab.</p>
-  <div class="row" style="margin-top:12px"><button class="btn soft sm" data-a="preset">Balanced preset</button><button class="btn soft sm" data-a="tplsheet">Use a template</button><button class="btn soft sm" data-a="copyweek">Copy day to whole week</button><button class="btn soft sm" data-a="copymonth">Copy week to next 3 weeks</button><button class="btn ghost sm" data-a="clearday">Clear day</button></div></section>
+  <div class="row" style="margin-top:12px"><button class="btn soft sm" data-a="preset">Balanced preset</button><button class="btn soft sm" data-a="tplsheet">Use a template</button><button class="btn soft sm" data-a="savetplsheet">Save as template</button><button class="btn soft sm" data-a="copyweek">Copy day to whole week</button><button class="btn soft sm" data-a="copymonth">Copy week to next 3 weeks</button><button class="btn ghost sm" data-a="clearday">Clear day</button></div></section>
   </main>`;
 }
 
@@ -431,17 +437,36 @@ function sheet() {
   let inner = '';
   if (ui.sheet.type === 'food') {
     const home = ui.sheet.ctx === 'plan' && ui.plan === 'home';
-    const groups = ['All', ...new Set(D.FOODS.map(x => x.group))];
+    const groups = ['All', ...new Set(allFoods().map(x => x.group))];
     const q = ui.q.trim().toLowerCase();
-    const list = D.FOODS.filter(x => !(home && x.egg) && !(prof().diet === 'veg' && x.egg) && (ui.grp === 'All' || x.group === ui.grp) && (!q || (x.name + ' ' + x.tags.join(' ')).toLowerCase().includes(q)));
+    const list = allFoods().filter(x => !(home && x.egg) && !(prof().diet === 'veg' && x.egg) && (ui.grp === 'All' || x.group === ui.grp) && (!q || (x.name + ' ' + x.tags.join(' ')).toLowerCase().includes(q)));
     inner = `<div class="spread"><h2>Add to ${D.SLOTS.find(s => s[0] === ui.sheet.slot)[1].toLowerCase()}</h2><button class="icon-btn" data-a="close" aria-label="Close">×</button></div>
     ${home ? '<p class="small">Home menu: egg dishes are hidden because egg is not cooked at home.</p>' : ''}
-    <input id="foodq" type="search" placeholder="Search jowar, dal, amla, iron…" value="${esc(ui.q)}" style="margin:8px 0">
+    <input id="foodq" type="search" placeholder="Search uttapam, falafel, Lay's, whey…" value="${esc(ui.q)}" style="margin:8px 0">
+    <button class="btn soft sm" data-a="cfood" style="margin-bottom:8px">+ Add your own or a packaged food</button>
     <div class="chips">${groups.map(g => `<button class="chip ${ui.grp === g ? 'on' : ''}" data-a="grp" data-v="${esc(g)}">${esc(g)}</button>`).join('')}</div>
     <div id="foodlist">${list.map(x => `<div class="food"><div class="nm">${esc(x.name)}<small>${esc(x.serving)} · ${r0(x.n.kcal)} kcal · ${r1(x.n.protein)} g protein</small>${x.tags.slice(0, 3).map(t => `<span class="tag ${x.egg ? 'egg' : ''}">${esc(t)}</span>`).join('')}</div><button class="btn sm" data-a="pick" data-f="${x.id}">Add</button></div>`).join('') || '<div class="empty">No match.</div>'}</div>`;
   } else if (ui.sheet.type === 'tpl') {
     inner = `<div class="spread"><h2>Day templates</h2><button class="icon-btn" data-a="close" aria-label="Close">×</button></div><p class="small">Replaces ${nice(ui.planDate)} on the ${ui.plan === 'home' ? 'home menu' : 'your menu'}.</p>
+    ${(S.utemplates || []).length ? '<h3 style="margin:8px 0">Saved by you</h3>' + S.utemplates.map(t => { const tot = sum(Object.values(t.day).flat().map(([f, q]) => ({ f, q }))); return `<div class="row" style="flex-wrap:nowrap"><button class="tpl" style="flex:1" data-a="usetpl" data-id="${t.id}"><b>${esc(t.name)}</b><span class="small">${esc(t.note || '')} · about ${r0(tot.kcal)} kcal, ${r0(tot.protein)} g protein</span></button><button class="icon-btn" data-a="deltpl" data-id="${t.id}" aria-label="Delete template">×</button></div>`; }).join('') + '<h3 style="margin:12px 0 8px">Ready-made</h3>' : ''}
     ${D.TEMPLATES.map(t => { const tot = sum(Object.values(t.day).flat().map(([f, q]) => ({ f, q }))); return `<button class="tpl" data-a="usetpl" data-id="${t.id}"><b>${esc(t.name)}</b><span class="small">${esc(t.note)} · about ${r0(tot.kcal)} kcal, ${r0(tot.protein)} g protein</span></button>`; }).join('')}`;
+  } else if (ui.sheet.type === 'savetpl') {
+    inner = `<div class="spread"><h2>Save as template</h2><button class="icon-btn" data-a="close" aria-label="Close">×</button></div><p class="small">Saves ${nice(ui.planDate)} so anyone can reuse it later.</p>
+    <form id="tplform" class="row"><input id="tplname" placeholder="My high-protein Monday" style="flex:1" required><button class="btn">Save</button></form>`;
+  } else if (ui.sheet.type === 'cfood') {
+    const c = ui.cf, F = (k, l, ph) => `<label class="f">${l}<input type="number" inputmode="decimal" step="any" min="0" data-cf="${k}" value="${esc(c[k] ?? '')}" placeholder="${ph || ''}"></label>`;
+    inner = `<div class="spread"><h2>Add a food</h2><button class="icon-btn" data-a="close" aria-label="Close">×</button></div>
+    <p class="small">Look a packaged food up online, or copy the values from the label. Saved foods are shared with everyone.</p>
+    <form id="offform" class="row" style="margin:8px 0"><input id="offq" placeholder="e.g. Lays green chilli" value="${esc(ui.offq || '')}" style="flex:1"><button class="btn soft">Search online</button></form>
+    ${ui.offRes ? (ui.offRes.length ? ui.offRes.map((r, i) => `<div class="food"><div class="nm">${esc(r.name)}<small>${r.kcal != null ? r0(r.kcal) + ' kcal per 100 g' : 'no calories listed'}${r.grams ? ' · serving ' + r.grams + ' g' : ''}</small></div><button class="btn sm" data-a="offpick" data-i="${i}">Use</button></div>`).join('') : '<div class="empty">Nothing found online. Enter the label values below.</div>') : ''}
+    <form id="cfform" class="grid2" style="margin-top:10px">
+      <label class="f" style="grid-column:1/-1">Name<input data-cf="name" value="${esc(c.name || '')}" required placeholder="Lay's Green Chilli"></label>
+      <label class="f">Serving name<input data-cf="serving" value="${esc(c.serving || '')}" placeholder="1 pack"></label>
+      ${F('grams', 'Serving size (g or ml)', '52')}
+      <label class="f" style="grid-column:1/-1">Label values are<select data-cf="per"><option value="100" ${c.per !== 'serving' ? 'selected' : ''}>per 100 g / 100 ml</option><option value="serving" ${c.per === 'serving' ? 'selected' : ''}>per serving</option></select></label>
+      ${F('kcal', 'Calories (kcal)')}${F('protein', 'Protein (g)')}${F('carbs', 'Carbs (g)')}${F('fat', 'Fat (g)')}${F('fibre', 'Fibre (g)')}${F('calcium', 'Calcium (mg)')}${F('iron', 'Iron (mg)')}${F('vitC', 'Vitamin C (mg)')}
+      <label class="chip pick" style="grid-column:1/-1;justify-self:start"><input type="checkbox" data-cf="egg" ${c.egg ? 'checked' : ''}> Contains egg</label>
+      <div></div><button class="btn">Save food</button></form>`;
   } else if (ui.sheet.type === 'confirm') {
     inner = `<h2>${esc(ui.sheet.title)}</h2><p class="muted">${esc(ui.sheet.text)}</p><div class="row"><button class="btn" data-a="confirm">${esc(ui.sheet.ok)}</button><button class="btn ghost" data-a="close">Cancel</button></div>`;
   }
@@ -451,6 +476,7 @@ function sheet() {
 // ---------- render ----------
 function render() {
   if (!S) return;
+  syncFoods();
   const r = route();
   const views = { home: vHome, menu: vPlan, calories: vLog, groceries: vGroc, expenses: vExp, goals: vGoals, me: vMe };
   $('#view').innerHTML = views[r]();
@@ -458,6 +484,7 @@ function render() {
   $('#sheet').innerHTML = sheet();
   const fl = $('#pflag'); if (fl) fl.hidden = cloud.on;
   $('#tabs').hidden = false;
+  if (cloud.on && (!navigator.onLine || cloud.offline)) $('#view').insertAdjacentHTML('afterbegin', `<div class="offline">You're offline. Changes are saved on this phone and will sync when you're back online.</div>`);
 }
 function renderSheet() { $('#sheet').innerHTML = sheet(); }
 function renderFoodList() {
@@ -513,6 +540,14 @@ const A = {
   pweek(e) { ui.planDate = addDays(ui.planDate, +e.dataset.d); render(); },
   pmonth(e) { const [y, m] = ui.month.split('-').map(Number), d = new Date(y, m - 1 + +e.dataset.d, 1); ui.month = ds(d).slice(0, 7); render(); },
   tplsheet() { ui.sheet = { type: 'tpl' }; renderSheet(); },
+  savetplsheet() { if (!dayItems(menuOf(ui.plan)[ui.planDate]).length) return toast('Plan this day first'); ui.sheet = { type: 'savetpl' }; renderSheet(); },
+  deltpl(e) { S.utemplates = (S.utemplates || []).filter(t => t.id !== e.dataset.id); save(); renderSheet(); toast('Template deleted'); },
+  cfood() { ui.back = ui.sheet; ui.cf = { per: '100' }; ui.offRes = null; ui.sheet = { type: 'cfood' }; renderSheet(); },
+  async offpick(e) {
+    const r = ui.offRes[+e.dataset.i];
+    ui.cf = { name: r.name, serving: r.grams ? `1 serving (${r.grams} g)` : '100 g', grams: r.grams || 100, per: '100', kcal: r.kcal, protein: r.protein, carbs: r.carbs, fat: r.fat, fibre: r.fibre, calcium: r.calcium, iron: r.iron, vitC: r.vitC };
+    renderSheet(); toast('Values filled in. Check them against the pack.');
+  },
   usetpl(e) {
     const m = menuOf(ui.plan); applyTemplate(m, ui.planDate, e.dataset.id);
     if (ui.plan === 'home') for (const k in m[ui.planDate]) m[ui.planDate][k] = m[ui.planDate][k].filter(x => !FOOD[x.f]?.egg);
@@ -602,6 +637,7 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('change', ev => {
   const e = ev.target;
+  if (e.dataset.cf) ui.cf[e.dataset.cf] = e.type === 'checkbox' ? e.checked : e.value;
   if (e.dataset.ef) { const f = e.dataset.ef; if (f.startsWith('v:')) ui.ef.vals[f.slice(2)] = e.value; else ui.ef[f] = e.value; }
   if (e.dataset.c === 'tick') {
     const g = S.goals[S.me].find(x => x.id === e.dataset.id), k = pkey(g.period);
@@ -629,6 +665,7 @@ document.addEventListener('change', ev => {
   } else if (e.id === 'actname' || e.id === 'actmin') estimateAct();
 });
 document.addEventListener('input', ev => {
+  const cf = ev.target.dataset?.cf; if (cf) ui.cf[cf] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
   const f = ev.target.dataset?.ef;
   if (f) { if (f.startsWith('v:')) ui.ef.vals[f.slice(2)] = ev.target.value; else ui.ef[f] = ev.target.value; }
   if (ev.target.id === 'foodq') { ui.q = ev.target.value; renderFoodList(); }
@@ -673,6 +710,26 @@ document.addEventListener('submit', ev => {
     }
     ui.ef = { item: '', amt: '', cat: ef.cat, date: '', split: false, with: [], mode: 'equal', vals: {} };
     commit(ef.split ? 'Split saved and shared' : 'Expense saved');
+  } else if (id === 'tplform') {
+    const day = menuOf(ui.plan)[ui.planDate] || {}, t = { id: 'ut' + uid(), name: $('#tplname').value.trim(), note: 'Saved by ' + me().name, day: {} };
+    for (const [k, items] of Object.entries(day)) t.day[k] = items.map(x => [x.f, x.q]);
+    (S.utemplates = S.utemplates || []).unshift(t); ui.sheet = null; commit('Template saved');
+  } else if (id === 'offform') {
+    const q = $('#offq').value.trim(); if (!q) return; ui.offq = q;
+    toast('Searching…');
+    fetch('https://world.openfoodfacts.org/cgi/search.pl?search_terms=' + encodeURIComponent(q) + '&search_simple=1&action=process&json=1&page_size=8&fields=product_name,brands,nutriments,serving_quantity')
+      .then(r => r.json()).then(j => {
+        const g = (n, k, m = 1) => n[k] != null && n[k] !== '' ? Math.round(+n[k] * m * 100) / 100 : undefined;
+        ui.offRes = (j.products || []).filter(x => x.product_name).map(x => { const n = x.nutriments || {}; return { name: [x.brands?.split(',')[0], x.product_name].filter(Boolean).join(' '), grams: +x.serving_quantity || 0, kcal: g(n, 'energy-kcal_100g'), protein: g(n, 'proteins_100g'), carbs: g(n, 'carbohydrates_100g'), fat: g(n, 'fat_100g'), fibre: g(n, 'fiber_100g'), calcium: g(n, 'calcium_100g', 1000), iron: g(n, 'iron_100g', 1000), vitC: g(n, 'vitamin-c_100g', 1000) }; });
+        if (ui.sheet?.type === 'cfood') renderSheet();
+      }).catch(() => toast('Online lookup failed. Enter the label values instead.'));
+  } else if (id === 'cfform') {
+    const c = ui.cf, k = c.per === 'serving' ? 1 : (+c.grams || 100) / 100, n = Object.fromEntries(D.NKEYS.map(x => [x, 0]));
+    for (const x of ['kcal', 'protein', 'carbs', 'fat', 'fibre', 'calcium', 'iron', 'vitC']) n[x] = Math.round((+c[x] || 0) * k * 10) / 10;
+    if (!c.name || !n.kcal) return toast('Add at least a name and calories');
+    const fd = { id: 'c' + uid(), name: c.name.trim(), serving: c.serving || (c.grams ? c.grams + ' g' : '1 serving'), group: 'My foods', n, tags: ['added by ' + me().name], ing: {}, egg: !!c.egg };
+    (S.cfoods = S.cfoods || []).push(fd); FOOD[fd.id] = fd;
+    ui.q = fd.name; ui.grp = 'All'; ui.sheet = ui.back && ui.back.type === 'food' ? ui.back : null; save(); render(); toast('Food saved for everyone');
   } else if (id === 'glform') {
     (S.glists = S.glists || []).unshift({ id: uid(), name: $('#glname').value.trim(), items: [] }); commit('List created');
   } else if (ev.target.classList.contains('gaddform')) {
@@ -724,8 +781,16 @@ const cloud = {
     if (!data.session) return this.login();
     this.email = data.session.user.email.toLowerCase();
     // show cached copy straight away, then refresh from the server
-    try { const c = localStorage.getItem(KEY + '.' + this.email); if (c) { S = JSON.parse(c); render(); } } catch (e) { }
+    let dirty = false;
+    try { const c = localStorage.getItem(KEY + '.' + this.email); if (c) { S = JSON.parse(c); render(); } dirty = !!localStorage.getItem(KEY + '.dirty.' + this.email); } catch (e) { }
+    // changes made while offline go up first, then we load everyone else's
+    if (dirty && S?.cloud && navigator.onLine) { this.lastShared = ''; this.lastPersonal = ''; await this.push(); }
     await this.pull();
+    if (!this.netBound) {
+      this.netBound = true;
+      addEventListener('online', async () => { this.offline = false; if (S?.cloud) { await this.push(); await this.pull(); } });
+      addEventListener('offline', () => { this.offline = true; render(); });
+    }
     addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.pullShared(); });
   },
   screen(inner) {
@@ -780,6 +845,8 @@ const cloud = {
     ]);
     const members = m.data || [];
     const err = m.error || sh.error || pe.error;
+    if (err && S && S.cloud && (!navigator.onLine || /fetch|network|load failed/i.test(err.message))) { this.offline = true; render(); return; }
+    this.offline = false;
     if (err) return this.screen(`<h2>Can't load your data</h2><p class="muted">The server said: ${esc(err.message)}</p><p class="small">Send this message to Claude.</p><button class="btn ghost" data-a="signout">Sign out</button>`);
     if (!members.some(x => x.email.toLowerCase() === e)) {
       return this.screen(`<h2>Not invited yet</h2><p class="muted">${esc(e)} is not on the member list. Ask the admin to add this email in the app.</p><button class="btn ghost" data-a="signout">Sign out</button>`);
@@ -795,7 +862,7 @@ const cloud = {
       logs: { [e]: P.logs || {} }, acts: { [e]: P.acts || {} },
       goals: { [e]: P.goals || base.goals.u1 },
       pexp: { [e]: P.pexp || [] }, pbudget: { [e]: P.pbudget || 0 },
-      bought: SH?.bought || {}, purchases: SH?.purchases || [], glists: SH?.glists || [], splits: SH?.splits || [], presetSkip: SH?.presetSkip || {},
+      bought: SH?.bought || {}, purchases: SH?.purchases || [], glists: SH?.glists || [], splits: SH?.splits || [], presetSkip: SH?.presetSkip || {}, cfoods: SH?.cfoods || [], utemplates: SH?.utemplates || [],
     };
     this.lastShared = JSON.stringify(this.sharedOf());
     this.lastPersonal = SH && pe.data ? JSON.stringify(this.personalOf()) : '';
@@ -807,13 +874,13 @@ const cloud = {
     if (!S?.cloud) return;
     const { data } = await this.sb.from('shared').select('data').eq('id', 'home').maybeSingle();
     if (!data) return;
-    const SH = data.data; S.menus.home = SH.home || {}; S.bought = SH.bought || {}; S.purchases = SH.purchases || []; S.glists = SH.glists || []; S.splits = SH.splits || []; S.presetSkip = SH.presetSkip || {};
+    const SH = data.data; S.menus.home = SH.home || {}; S.bought = SH.bought || {}; S.purchases = SH.purchases || []; S.glists = SH.glists || []; S.splits = SH.splits || []; S.presetSkip = SH.presetSkip || {}; S.cfoods = SH.cfoods || []; S.utemplates = SH.utemplates || [];
     this.lastShared = JSON.stringify(this.sharedOf());
     render();
   },
-  sharedOf() { return { home: S.menus.home, bought: S.bought, purchases: S.purchases, glists: S.glists || [], splits: S.splits || [], presetSkip: S.presetSkip || {} }; },
+  sharedOf() { return { home: S.menus.home, bought: S.bought, purchases: S.purchases, glists: S.glists || [], splits: S.splits || [], presetSkip: S.presetSkip || {}, cfoods: S.cfoods || [], utemplates: S.utemplates || [] }; },
   personalOf() { const e = S.me; return { profile: S.profiles[e], weights: S.weights[e], menu: S.menus.personal[e], logs: S.logs[e], acts: S.acts[e], goals: S.goals[e], pexp: S.pexp[e], pbudget: S.pbudget[e] }; },
-  queue() { if (!S?.cloud) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 800); },
+  queue() { if (!S?.cloud || !navigator.onLine) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 800); },
   async push() {
     const sh = this.sharedOf(), pe = this.personalOf(), now = new Date().toISOString();
     const jsh = JSON.stringify(sh), jpe = JSON.stringify(pe), jobs = [];
@@ -821,7 +888,7 @@ const cloud = {
       // merge in lists and splits someone else added since we last loaded
       const { data } = await this.sb.from('shared').select('data').eq('id', 'home').maybeSingle();
       const R = data?.data, prev = this.lastShared ? JSON.parse(this.lastShared) : {};
-      if (R) for (const key of ['glists', 'splits']) {
+      if (R) for (const key of ['glists', 'splits', 'cfoods', 'utemplates']) {
         const known = new Set((prev[key] || []).map(x => x.id)), mine = new Set((S[key] || []).map(x => x.id));
         for (const x of R[key] || []) if (!mine.has(x.id) && !known.has(x.id)) (S[key] = S[key] || []).push(x);
       }
@@ -831,8 +898,10 @@ const cloud = {
       return r;
     })());
     if (jpe !== this.lastPersonal) jobs.push(this.sb.from('personal').upsert({ user_email: S.me, data: pe, updated_at: now }).then(r => { if (!r.error) this.lastPersonal = jpe; return r; }));
-    const res = await Promise.all(jobs);
-    if (res.some(r => r.error)) toast('Not saved to the cloud yet. Will retry.'), setTimeout(() => this.queue(), 5000);
+    let res = [];
+    try { res = await Promise.all(jobs); } catch (er) { res = [{ error: er }]; }
+    if (res.some(r => r.error)) { if (navigator.onLine) setTimeout(() => this.queue(), 8000); return; }
+    try { localStorage.removeItem(KEY + '.dirty.' + S.me); } catch (er) { }
   },
   async addMember(name, email) {
     const { error } = await this.sb.from('members').insert({ email: email.toLowerCase(), name, role: 'member' });

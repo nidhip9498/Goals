@@ -162,3 +162,8 @@ a{color:var(--clay)}
 .chip.pick input{width:18px;height:18px;min-height:0;accent-color:var(--sage)}
 .chip.pick:has(input:checked){background:var(--sage-wash);border-color:var(--sage)}
 .eatrow{display:flex;gap:10px;align-items:center}.eatrow .item{flex:1}
+.met{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mchip{font-size:12px;padding:4px 9px;border-radius:999px;background:var(--mustard-wash)}
+.mchip.ok{background:var(--sage);color:#fff}
+.mchip.low{background:var(--clay-wash);color:var(--clay)}
+.offline{background:var(--ink);color:var(--bg);font-size:13px;padding:8px 16px;text-align:center}
