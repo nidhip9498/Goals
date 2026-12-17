@@ -1,3 +1,4 @@
+const APP_VERSION = '17 Dec 2026 · 6';
 // Goals app. Plain JavaScript, no build step.
 // Data is kept on this device (preview) or in Supabase when config.js is filled in.
 {
@@ -393,7 +394,7 @@ function vMe() {
     <div class="list" style="margin-top:8px">${ws.slice(0, 8).map(w => `<div class="li"><span>${nice(w.date)}</span><b>${w.kg} kg</b></div>`).join('') || '<div class="empty">No weight saved yet.</div>'}</div></section>
   ${isAdmin() ? `<section class="card"><h2>Users</h2><p class="small">Only you (admin) can add or remove people. They create their password in the app using the email you add here.</p><div class="list">${S.users.map(u => `<div class="li"><span>${esc(u.name)}<br><span class="small">${esc(u.email || 'no email yet')} · ${u.role}</span></span>${u.id !== S.me ? `<button class="icon-btn" data-a="deluser" data-id="${u.id}" aria-label="Remove user">×</button>` : ''}</div>`).join('')}</div>
     <form id="uform" class="grid2" style="margin-top:10px"><label class="f">Name<input id="uname" required></label><label class="f">Email<input id="uemail" type="email"></label><div></div><div style="align-self:end"><button class="btn" style="width:100%">Add user</button></div></form></section>` : ''}
-  ${cloud.on ? `<section class="card"><h2>Account</h2><p class="small">Signed in as ${esc(S.me)}</p><button class="btn ghost sm" data-a="signout">Sign out</button></section>` : `<section class="card"><h2>Preview tools</h2><p class="small">Until login is connected, switch who is using the app here.</p>
+  ${cloud.on ? `<section class="card"><h2>Account</h2><p class="small">Signed in as ${esc(S.me)}</p><button class="btn ghost sm" data-a="signout">Sign out</button><p class="small" style="margin-top:8px">App version: ${APP_VERSION}</p></section>` : `<section class="card"><h2>Preview tools</h2><p class="small">Until login is connected, switch who is using the app here.</p>
     <div class="chips">${S.users.map(u => `<button class="chip ${u.id === S.me ? 'on' : ''}" data-a="as" data-id="${u.id}">${esc(u.name)}</button>`).join('')}</div>
     <div class="row" style="margin-top:10px"><button class="btn ghost sm" data-a="reset">Reset sample data</button></div></section>`}
   <p class="small" style="padding:0 6px">Targets from ICMR-NIN Nutrient Requirements for Indians (2020) and Dietary Guidelines for Indians (2024). Food values are approximate. General guidance, not medical advice.</p></main>`;
@@ -1082,6 +1083,8 @@ document.addEventListener('submit', ev => {
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) {
-  navigator.serviceWorker.register('sw.js').catch(() => { });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { r.update().catch(() => { }); document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => { }); }); }).catch(() => { });
+  let reloaded = false, hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded && !document.querySelector('.sheet input:focus')) { reloaded = true; location.reload(); } hadCtrl = true; });
 }
 }
