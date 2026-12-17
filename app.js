@@ -1,4 +1,4 @@
-const APP_VERSION = '17 Dec 2026 · 6';
+const APP_VERSION = '17 Dec 2026 · 7';
 // Goals app. Plain JavaScript, no build step.
 // Data is kept on this device (preview) or in Supabase when config.js is filled in.
 {
@@ -530,6 +530,12 @@ function sheet() {
     <p class="small">${home ? 'Daily calories and protein the shared home menu should aim for. Everyone sees this.' : 'Set a single number or a range, like protein 90 to 100 g. Leave blank to use the recommended value.'}</p>
     <form id="tform" style="margin-top:8px">${keys.map(k => { const n = D.NUTRIENTS.find(x => x[0] === k), c = cur[k] || {}; return `<div class="trow"><span>${n[1]} <small>${n[2]}</small></span><input type="number" inputmode="decimal" step="any" min="0" name="min_${k}" value="${esc(c.min ?? '')}" placeholder="${r0(T.rec[k])}" aria-label="${n[3]} from"><span class="small">to</span><input type="number" inputmode="decimal" step="any" min="0" name="max_${k}" value="${esc(c.max ?? '')}" placeholder="max" aria-label="${n[3]} up to"></div>`; }).join('')}
     <div class="row" style="margin-top:12px"><button class="btn">Save targets</button><button type="button" class="btn ghost" data-a="treset">Use recommended</button></div></form>`;
+  } else if (ui.sheet.type === 'crop' && ui.crop) {
+    const b = ui.crop.box, bar = ui.crop.kind === 'scanbar';
+    inner = `<div class="spread"><h2>Crop the photo</h2><button class="icon-btn" data-a="cropcancel" aria-label="Cancel">×</button></div>
+    <p class="small">Drag the box over the ${bar ? 'barcode' : 'nutrition table'}. Pull the corners to resize it.</p>
+    <div class="cropwrap"><div class="cropin" id="cropwrap"><img src="${ui.crop.url}" alt="Your photo" draggable="false"><div class="cropbox" id="cropbox" style="left:${b.x * 100}%;top:${b.y * 100}%;width:${b.w * 100}%;height:${b.h * 100}%"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div></div>
+    <div class="row" style="margin-top:12px"><button class="btn" data-a="cropgo">${bar ? 'Read barcode' : 'Read label'}</button><button class="btn ghost" data-a="cropall">Use whole photo</button></div>`;
   } else if (ui.sheet.type === 'confirm') {
     inner = `<h2>${esc(ui.sheet.title)}</h2><p class="muted">${esc(ui.sheet.text)}</p><div class="row"><button class="btn" data-a="confirm">${esc(ui.sheet.ok)}</button><button class="btn ghost" data-a="close">Cancel</button></div>`;
   }
@@ -645,6 +651,9 @@ const A = {
   gweek(e) { ui.grocWeek = addDays(ui.grocWeek, +e.dataset.d); render(); },
   gmonth(e) { const [y, m] = ui.month.split('-').map(Number), d = new Date(y, m - 1 + +e.dataset.d, 1); ui.month = ds(d).slice(0, 7); render(); },
   delbuy(e) { S.purchases = S.purchases.filter(p => p.id !== e.dataset.id); commit('Bill deleted'); },
+  cropgo() { cropDone(false); },
+  cropall() { cropDone(true); },
+  cropcancel() { ui.sheet = ui.cropBack || null; ui.crop = null; renderSheet(); },
   tsheet(e) { ui.sheet = { type: 'targets', v: e.dataset.v }; renderSheet(); },
   treset() {
     if (ui.sheet.v === 'home') S.homeT = {}; else { const p = prof(); p.tc = {}; delete p.kcalCustom; delete p.proteinCustom; }
@@ -714,6 +723,11 @@ document.addEventListener('click', ev => {
 // ---- Camera: barcode and nutrition label ----
 const loadJs = (() => { const done = {}; return url => done[url] || (done[url] = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = url; sc.onload = ok; sc.onerror = () => { delete done[url]; no(new Error('load')); }; document.head.append(sc); })); })();
 async function shrink(file, max = 1600) {
+  if (file instanceof HTMLCanvasElement) {
+    const k = Math.min(1, max / Math.max(file.width, file.height)); if (k === 1) return file;
+    const c = document.createElement('canvas'); c.width = Math.round(file.width * k); c.height = Math.round(file.height * k);
+    c.getContext('2d').drawImage(file, 0, 0, c.width, c.height); return c;
+  }
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
@@ -722,6 +736,45 @@ async function shrink(file, max = 1600) {
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c;
   } finally { URL.revokeObjectURL(url); }
 }
+// Crop step: show the photo with a box to drag around the barcode or nutrition table
+async function startCrop(file, kind) {
+  scanSay('Opening the photo…');
+  try {
+    const cv = await shrink(file, 2000);
+    ui.crop = { cv, kind, url: cv.toDataURL('image/jpeg', 0.85), box: kind === 'scanbar' ? { x: 0.1, y: 0.3, w: 0.8, h: 0.4 } : { x: 0.08, y: 0.1, w: 0.84, h: 0.8 } };
+    ui.cropBack = ui.sheet; ui.sheet = { type: 'crop' }; ui.scanMsg = ''; renderSheet();
+  } catch (e) { scanSay('Could not open that photo. Try another one.'); }
+}
+function cropDone(whole) {
+  const C = ui.crop; if (!C) return;
+  let out = C.cv;
+  if (!whole) {
+    const b = C.box, sx = Math.round(b.x * C.cv.width), sy = Math.round(b.y * C.cv.height), sw = Math.max(20, Math.round(b.w * C.cv.width)), sh = Math.max(20, Math.round(b.h * C.cv.height));
+    out = document.createElement('canvas'); out.width = sw; out.height = sh; out.getContext('2d').drawImage(C.cv, sx, sy, sw, sh, 0, 0, sw, sh);
+  }
+  ui.sheet = ui.cropBack || { type: 'cfood' }; ui.crop = null; renderSheet();
+  (C.kind === 'scanbar' ? scanBarcode : scanLabel)(out);
+}
+let cropDrag = null;
+document.addEventListener('pointerdown', ev => {
+  const box = ev.target.closest?.('#cropbox'); if (!box || !ui.crop) return;
+  ev.preventDefault(); const r = $('#cropwrap').getBoundingClientRect();
+  cropDrag = { h: ev.target.dataset.h || 'move', x0: ev.clientX, y0: ev.clientY, b0: { ...ui.crop.box }, W: r.width, H: r.height };
+});
+document.addEventListener('pointermove', ev => {
+  if (!cropDrag || !ui.crop) return; ev.preventDefault();
+  const d = cropDrag, dx = (ev.clientX - d.x0) / d.W, dy = (ev.clientY - d.y0) / d.H, b = { ...d.b0 }, M = 0.06, cl = (v, a, z) => Math.max(a, Math.min(z, v));
+  if (d.h === 'move') { b.x = cl(b.x + dx, 0, 1 - b.w); b.y = cl(b.y + dy, 0, 1 - b.h); }
+  else {
+    if (d.h.includes('w')) { const nx = cl(b.x + dx, 0, b.x + b.w - M); b.w += b.x - nx; b.x = nx; }
+    if (d.h.includes('e')) b.w = cl(b.w + dx, M, 1 - b.x);
+    if (d.h.includes('n')) { const ny = cl(b.y + dy, 0, b.y + b.h - M); b.h += b.y - ny; b.y = ny; }
+    if (d.h.includes('s')) b.h = cl(b.h + dy, M, 1 - b.y);
+  }
+  ui.crop.box = b; const el = $('#cropbox'); if (el) Object.assign(el.style, { left: b.x * 100 + '%', top: b.y * 100 + '%', width: b.w * 100 + '%', height: b.h * 100 + '%' });
+}, { passive: false });
+document.addEventListener('pointerup', () => { cropDrag = null; });
+document.addEventListener('pointercancel', () => { cropDrag = null; });
 function scanSay(m) { ui.scanMsg = m; if (ui.sheet?.type === 'cfood') renderSheet(); }
 const offNum = (n, k, m = 1) => n[k] != null && n[k] !== '' && !isNaN(+n[k]) ? Math.round(+n[k] * m * 100) / 100 : undefined;
 async function scanBarcode(file) {
@@ -782,7 +835,7 @@ async function scanLabel(file) {
 }
 
 document.addEventListener('change', ev => {
-  if (ev.target.id === 'scanbar' || ev.target.id === 'scanlabel') { const fl = ev.target.files?.[0]; if (fl) (ev.target.id === 'scanbar' ? scanBarcode : scanLabel)(fl); ev.target.value = ''; return; }
+  if (ev.target.id === 'scanbar' || ev.target.id === 'scanlabel') { const fl = ev.target.files?.[0], kind = ev.target.id; ev.target.value = ''; if (fl) startCrop(fl, kind); return; }
   const e = ev.target;
   if (e.dataset.cf) ui.cf[e.dataset.cf] = e.type === 'checkbox' ? e.checked : e.value;
   if (e.dataset.ef) { const f = e.dataset.ef; if (f.startsWith('v:')) ui.ef.vals[f.slice(2)] = e.value; else ui.ef[f] = e.value; }
