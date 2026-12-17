@@ -457,7 +457,13 @@ function sheet() {
   } else if (ui.sheet.type === 'cfood') {
     const c = ui.cf, F = (k, l, ph) => `<label class="f">${l}<input type="number" inputmode="decimal" step="any" min="0" data-cf="${k}" value="${esc(c[k] ?? '')}" placeholder="${ph || ''}"></label>`;
     inner = `<div class="spread"><h2>Add a food</h2><button class="icon-btn" data-a="close" aria-label="Close">×</button></div>
-    <p class="small">Look a packaged food up online, or copy the values from the label. Saved foods are shared with everyone.</p>
+    <p class="small">Scan the barcode, snap the nutrition label, search online, or type the values. Saved foods are shared with everyone.</p>
+    <div class="row" style="margin:8px 0;gap:8px">
+      <label class="btn soft sm">📷 Scan barcode<input id="scanbar" type="file" accept="image/*" capture="environment" hidden></label>
+      <label class="btn soft sm">📷 Photo of nutrition label<input id="scanlabel" type="file" accept="image/*" capture="environment" hidden></label>
+    </div>
+    ${ui.scanMsg ? `<p class="small">${esc(ui.scanMsg)}</p>` : ''}
+    ${ui.scanText ? `<details class="small"><summary>What the camera read</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(ui.scanText)}</pre></details>` : ''}
     <form id="offform" class="row" style="margin:8px 0"><input id="offq" placeholder="e.g. Lays green chilli" value="${esc(ui.offq || '')}" style="flex:1"><button class="btn soft">Search online</button></form>
     ${ui.offRes ? (ui.offRes.length ? ui.offRes.map((r, i) => `<div class="food"><div class="nm">${esc(r.name)}<small>${r.kcal != null ? r0(r.kcal) + ' kcal per 100 g' : 'no calories listed'}${r.grams ? ' · serving ' + r.grams + ' g' : ''}</small></div><button class="btn sm" data-a="offpick" data-i="${i}">Use</button></div>`).join('') : '<div class="empty">Nothing found online. Enter the label values below.</div>') : ''}
     <form id="cfform" class="grid2" style="margin-top:10px">
@@ -543,7 +549,7 @@ const A = {
   tplsheet() { ui.sheet = { type: 'tpl' }; renderSheet(); },
   savetplsheet() { if (!dayItems(menuOf(ui.plan)[ui.planDate]).length) return toast('Plan this day first'); ui.sheet = { type: 'savetpl' }; renderSheet(); },
   deltpl(e) { S.utemplates = (S.utemplates || []).filter(t => t.id !== e.dataset.id); save(); renderSheet(); toast('Template deleted'); },
-  cfood() { ui.back = ui.sheet; ui.cf = { per: '100' }; ui.offRes = null; ui.sheet = { type: 'cfood' }; renderSheet(); },
+  cfood() { ui.back = ui.sheet; ui.cf = { per: '100' }; ui.offRes = null; ui.scanMsg = ''; ui.scanText = ''; ui.sheet = { type: 'cfood' }; renderSheet(); },
   async offpick(e) {
     const r = ui.offRes[+e.dataset.i];
     ui.cf = { name: r.name, serving: r.grams ? `1 serving (${r.grams} g)` : '100 g', grams: r.grams || 100, per: '100', kcal: r.kcal, protein: r.protein, carbs: r.carbs, fat: r.fat, fibre: r.fibre, calcium: r.calcium, iron: r.iron, vitC: r.vitC };
@@ -636,7 +642,78 @@ document.addEventListener('click', ev => {
   if (e.dataset.a === 'scrim') return fn(e, ev);
   ev.preventDefault(); fn(e, ev);
 });
+// ---- Camera: barcode and nutrition label ----
+const loadJs = (() => { const done = {}; return url => done[url] || (done[url] = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = url; sc.onload = ok; sc.onerror = () => { delete done[url]; no(new Error('load')); }; document.head.append(sc); })); })();
+async function shrink(file, max = 1600) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+function scanSay(m) { ui.scanMsg = m; if (ui.sheet?.type === 'cfood') renderSheet(); }
+const offNum = (n, k, m = 1) => n[k] != null && n[k] !== '' && !isNaN(+n[k]) ? Math.round(+n[k] * m * 100) / 100 : undefined;
+async function scanBarcode(file) {
+  if (!navigator.onLine) return scanSay('Scanning a barcode needs internet. Use the label photo or type the values.');
+  scanSay('Reading the barcode…');
+  let code = '';
+  try {
+    const cv = await shrink(file, 1400);
+    if ('BarcodeDetector' in window) { try { const r = await new BarcodeDetector().detect(cv); code = r[0]?.rawValue || ''; } catch (e) { } }
+    if (!code) {
+      await loadJs('https://cdn.jsdelivr.net/npm/@zxing/library@0.23.0/umd/index.min.js');
+      const hints = new Map([[ZXing.DecodeHintType.TRY_HARDER, true]]);
+      const rd = new ZXing.BrowserMultiFormatReader(hints);
+      try { code = (await rd.decodeFromImageUrl(cv.toDataURL('image/jpeg', 0.9))).getText(); } catch (e) { }
+    }
+  } catch (e) { return scanSay('Could not open the scanner. Check your internet and try again.'); }
+  if (!code) return scanSay('No barcode found. Hold the phone closer so the barcode fills the photo, or take a photo of the nutrition label instead.');
+  scanSay('Barcode ' + code + ' found. Looking it up…');
+  try {
+    const j = await (await fetch('https://world.openfoodfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,brands,nutriments,serving_quantity')).json();
+    const x = j.product, n = x?.nutriments || {};
+    if (!x || offNum(n, 'energy-kcal_100g') == null) return scanSay('Barcode ' + code + ' is not in the online database yet. Take a photo of the nutrition label instead.');
+    ui.cf = { ...ui.cf, name: [x.brands?.split(',')[0], x.product_name].filter(Boolean).join(' ') || ui.cf.name, grams: +x.serving_quantity || ui.cf.grams || 100, serving: x.serving_quantity ? `1 serving (${x.serving_quantity} g)` : (ui.cf.serving || '100 g'), per: '100',
+      kcal: offNum(n, 'energy-kcal_100g'), protein: offNum(n, 'proteins_100g'), carbs: offNum(n, 'carbohydrates_100g'), fat: offNum(n, 'fat_100g'), fibre: offNum(n, 'fiber_100g'), calcium: offNum(n, 'calcium_100g', 1000), iron: offNum(n, 'iron_100g', 1000), vitC: offNum(n, 'vitamin-c_100g', 1000) };
+    scanSay('Filled in from barcode ' + code + '. Check the values against the pack, then save.');
+  } catch (e) { scanSay('Online lookup failed. Take a photo of the nutrition label instead.'); }
+}
+function parseLabel(raw) {
+  const t = raw.replace(/\r/g, '').replace(/(\d),(\d)/g, '$1.$2'), lines = t.toLowerCase().split('\n').map(l => l.trim()).filter(Boolean), out = {};
+  const nums = l => (l.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  const find = (re, bad) => lines.find(l => re.test(l) && !(bad && bad.test(l)));
+  const first = (re, bad) => { const l = find(re, bad); if (!l) return; const after = l.replace(/^.*?(?=\d)/, ''); const v = nums(after); return v.length ? v[0] : undefined; };
+  const el = lines.find(l => /kcal/.test(l)) || find(/energy|calorie/);
+  if (el) { const m = el.match(/(\d+(?:\.\d+)?)\s*k\s*cal/); if (m) out.kcal = +m[1]; else { const v = nums(el); const kj = /kj/.test(el) && !/kcal/.test(el); if (v.length) out.kcal = kj ? Math.round(v[0] / 4.184) : v[0]; } }
+  out.protein = first(/prote/);
+  out.carbs = first(/carbo/, /of which|sugar/);
+  out.fat = first(/total fat/) ?? first(/\bfat\b/, /satur|trans|mono|poly|of which/);
+  out.fibre = first(/fib(re|er)/);
+  out.calcium = first(/calcium/); out.iron = first(/\biron\b/); out.vitC = first(/vitamin\s*c\b|ascorbic/);
+  const ss = t.toLowerCase().match(/serv(?:ing|e)\s*size[^\d]{0,20}(\d+(?:\.\d+)?)\s*(g|ml)/) || t.toLowerCase().match(/per\s*serv(?:ing|e)[^\d]{0,15}\(?\s*(\d+(?:\.\d+)?)\s*(g|ml)/);
+  if (ss) out.grams = +ss[1];
+  out.per = /per\s*100|100\s*(g|ml)/.test(t.toLowerCase()) || !ss ? '100' : 'serving';
+  return out;
+}
+async function scanLabel(file) {
+  scanSay(navigator.onLine ? 'Reading the label… this can take 10 to 20 seconds the first time.' : 'Reading the label…');
+  try {
+    const cv = await shrink(file, 1800);
+    await loadJs('https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js');
+    const r = await Tesseract.recognize(cv, 'eng');
+    const text = r.data.text || ''; ui.scanText = text;
+    const v = parseLabel(text), got = Object.entries(v).filter(([k, x]) => x != null && !['per', 'grams'].includes(k));
+    if (!got.length) return scanSay('Could not read the numbers. Try again in good light with the nutrition table flat and filling the photo.');
+    for (const [k, x] of Object.entries(v)) if (x != null) ui.cf[k] = x;
+    if (!ui.cf.serving && v.grams) ui.cf.serving = `1 serving (${v.grams} g)`;
+    scanSay(`Read ${got.length} values from the label. Please check each number against the pack, add the name, then save.`);
+  } catch (e) { scanSay(navigator.onLine ? 'Could not read the photo. Try again, or type the values.' : 'Reading a label needs internet the first time. Type the values instead.'); }
+}
+
 document.addEventListener('change', ev => {
+  if (ev.target.id === 'scanbar' || ev.target.id === 'scanlabel') { const fl = ev.target.files?.[0]; if (fl) (ev.target.id === 'scanbar' ? scanBarcode : scanLabel)(fl); ev.target.value = ''; return; }
   const e = ev.target;
   if (e.dataset.cf) ui.cf[e.dataset.cf] = e.type === 'checkbox' ? e.checked : e.value;
   if (e.dataset.ef) { const f = e.dataset.ef; if (f.startsWith('v:')) ui.ef.vals[f.slice(2)] = e.value; else ui.ef[f] = e.value; }

@@ -1,5 +1,5 @@
 // Offline cache: serves the app shell when there is no network.
-const C = 'nutrisini-v6';
+const C = 'nutrisini-v7';
 const FILES = ['./', 'index.html', 'styles.css', 'config.js', 'data.js', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k))))));
